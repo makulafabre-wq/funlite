@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Funtok",
+    "slug": "funlite",
+    "scheme": "funtok",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Funtok to select videos to share.",
+          "cameraPermission": "Allow Funtok to record videos."
+        }
+      ],
+      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }]
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.funtok.app"
+    },
+    "android": {
+      "package": "com.funtok.app",
+      "edgeToEdgeEnabled": true,
+      "permissions": ["android.permission.INTERNET"]
+    },
+    "experiments": { "typedRoutes": true }
+  }
+}
