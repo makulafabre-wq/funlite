@@ -10,6 +10,10 @@ jobs:
   android-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || vars.SUPABASE_URL || secrets.EXPO_PUBLIC_SUPABASE_URL || secrets.SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
+      EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
 
     steps:
       - name: Check out repository
@@ -31,17 +35,9 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Generate Android project
-        env:
-          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
-          EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
         run: npx expo prebuild --platform android --no-install
 
       - name: Build release APK
-        env:
-          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
-          EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
         run: |
           cd android
           chmod +x gradlew

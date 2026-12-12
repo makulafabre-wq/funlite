@@ -27,7 +27,7 @@ export function videoUrl(id: string) {
 
 export async function fetchFeed(tab: FeedTab, userId?: string): Promise<FeedVideo[]> {
   if (tab === 'fire') return [];
-  if (!supabase) throw new Error('Add your Supabase URL and anon key to .env.');
+  if (!supabase) throw new Error('Configure the Supabase URL and public anon/publishable key in the build environment.');
   if (tab === 'following') {
     if (!userId) return [];
     const { data: follows, error: followError } = await supabase.from('follows').select('following_id').eq('follower_id', userId);

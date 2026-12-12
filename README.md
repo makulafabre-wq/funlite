@@ -5,7 +5,7 @@ Funlite is the native Expo app for Funtok Africa. It follows the existing Fun Si
 ## Run locally
 
 1. Install Node.js 20+ and the Expo Go app (or Android Studio / Xcode for a simulator).
-2. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` from the existing Funtok Supabase project. These are public client credentials; keep service-role and Bunny API secrets off-device.
+2. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or `EXPO_PUBLIC_SUPABASE_ANON_KEY`) from the existing Funtok Supabase project. For GitHub Actions builds, add `SUPABASE_URL` as a repository variable and `SUPABASE_PUBLISHABLE_KEY` as a repository secret (or variable) in **Funlite → Settings → Secrets and variables → Actions**. The build maps these values into Expo's public environment. They must be the project's public URL and publishable/anon key; never use the service-role key in the app.
 3. Install and start:
 
    ```sh
