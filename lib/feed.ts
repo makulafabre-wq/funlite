@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-export type FeedTab = 'foryou' | 'following' | 'trending' | 'nearby';
+export type FeedTab = 'foryou' | 'fire' | 'following' | 'trending' | 'nearby';
 export type FeedVideo = {
   id: string;
   user_id: string;
@@ -26,6 +26,7 @@ export function videoUrl(id: string) {
 }
 
 export async function fetchFeed(tab: FeedTab, userId?: string): Promise<FeedVideo[]> {
+  if (tab === 'fire') return [];
   if (!supabase) throw new Error('Add your Supabase URL and anon key to .env.');
   if (tab === 'following') {
     if (!userId) return [];

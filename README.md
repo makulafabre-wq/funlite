@@ -17,7 +17,7 @@ Funlite is the native Expo app for Funtok Africa. It follows the existing Fun Si
 
 ## Included native screens
 
-- **Fun Side:** dark, vertical paging video feed; For You, Following, Trending and Kampala Nearby queries use the existing `videos`, `profiles` and `follows` tables. Playback uses the existing Bunny library CDN. Likes use `likes`; video views, share tracking and trending recalculation use the existing RPCs.
+- **Fun Side:** dark, vertical paging video feed; For You, Following, Trending and Kampala Nearby queries use the existing `videos`, `profiles` and `follows` tables. The Fire tab includes the native Fire Live hub layout. Playback uses the existing Bunny library CDN. Likes use `likes`; video views, share tracking and trending recalculation use the existing RPCs.
 - **Chat Side:** native conversation list and message view on existing `conversation_members`, `conversations`, `profiles`, and `messages`; realtime message updates, read receipts, `start_conversation`, and `mark_read` use the existing backend.
 - **Sign in:** Supabase email/password sign-in and registration.
 - **Create:** native video library picker, caption and post flow.

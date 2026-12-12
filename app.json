@@ -13,8 +13,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-logo.png",
-          "imageWidth": 240,
+          "image": "./assets/icon.png",
+          "imageWidth": 120,
           "resizeMode": "contain",
           "backgroundColor": "#080808"
         }
@@ -38,9 +38,15 @@
       "minSdkVersion": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#7137c8"
+        "backgroundImage": "./assets/icon-background.png",
+        "backgroundColor": "#9b3cff"
       },
       "permissions": ["android.permission.INTERNET"]
+    },
+    "androidNavigationBar": {
+      "backgroundColor": "#050505",
+      "barStyle": "light-content",
+      "enforceContrast": false
     },
     "experiments": { "typedRoutes": true }
   }

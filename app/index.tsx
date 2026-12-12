@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,9 +9,10 @@ import { supabase } from '../lib/supabase';
 import { fetchFeed, videoUrl, type FeedTab, type FeedVideo } from '../lib/feed';
 import { BrandLogo } from '../components/BrandLogo';
 import { BottomNav } from '../components/BottomNav';
+import { FireHub } from '../components/FireHub';
 
 const PINK = '#fe2c55';
-const tabs: { id: FeedTab; title: string }[] = [{ id: 'foryou', title: 'For You' }, { id: 'following', title: 'Following' }, { id: 'trending', title: '🔥 Trending' }, { id: 'nearby', title: 'Nearby' }];
+const tabs: { id: FeedTab; title: string }[] = [{ id: 'foryou', title: 'For You' }, { id: 'fire', title: '🔥 Fire' }, { id: 'following', title: 'Following' }, { id: 'trending', title: 'Trending 🔥' }, { id: 'nearby', title: 'Nearby' }];
 
 function VideoCard({ item, active, height, userId }: { item: FeedVideo; active: boolean; height: number; userId?: string }) {
   const [liked, setLiked] = useState(false);
@@ -124,20 +125,20 @@ export default function FeedScreen() {
   }, [active, videos]);
 
   return <SafeAreaView style={styles.screen} edges={['top']}>
-    {loading ? <View style={styles.center}><ActivityIndicator color={PINK} /></View> : error ? <View style={styles.center}><Text style={styles.emptyTitle}>Couldn’t load videos</Text><Text style={styles.helper}>{error}</Text><Pressable onPress={() => void load()}><Text style={styles.retry}>Try again</Text></Pressable></View> : videos.length === 0 ? <View style={styles.center}><Text style={styles.emptyTitle}>{tab === 'following' && !userId ? 'Sign in to see who you follow' : 'No videos yet'}</Text><Text style={styles.helper}>Be the first to post on the Fun Side.</Text><Pressable style={styles.primaryButton} onPress={() => router.push(userId ? '/upload' : '/auth')}><Text style={styles.buttonText}>{userId ? 'Post a video' : 'Sign in'}</Text></Pressable></View> : <FlatList data={videos} keyExtractor={(item) => item.id} pagingEnabled showsVerticalScrollIndicator={false} onMomentumScrollEnd={(event) => setActive(Math.round(event.nativeEvent.contentOffset.y / (height - insets.top - 62)))} renderItem={({ item, index }) => <VideoCard item={item} active={index === active} height={height - insets.top - 62} userId={userId} />} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={PINK} />} />}
+    {tab === 'fire' ? <FireHub /> : loading ? <View style={styles.center}><ActivityIndicator color={PINK} /></View> : error ? <View style={styles.center}><Text style={styles.emptyTitle}>Couldn’t load videos</Text><Text style={styles.helper}>{error}</Text><Pressable onPress={() => void load()}><Text style={styles.retry}>Try again</Text></Pressable></View> : videos.length === 0 ? <View style={styles.center}><Text style={styles.emptyTitle}>{tab === 'following' && !userId ? 'Sign in to see who you follow' : 'No videos yet'}</Text><Text style={styles.helper}>Be the first to post on the Fun Side.</Text><Pressable style={styles.primaryButton} onPress={() => router.push(userId ? '/upload' : '/auth')}><Text style={styles.buttonText}>{userId ? 'Post a video' : 'Sign in'}</Text></Pressable></View> : <FlatList data={videos} keyExtractor={(item) => item.id} pagingEnabled showsVerticalScrollIndicator={false} onMomentumScrollEnd={(event) => setActive(Math.round(event.nativeEvent.contentOffset.y / (height - insets.top - 62)))} renderItem={({ item, index }) => <VideoCard item={item} active={index === active} height={height - insets.top - 62} userId={userId} />} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={PINK} />} />}
     <View pointerEvents="box-none" style={styles.feedHeader}>
-      <View style={styles.topbar}><BrandLogo size="small" /><View style={styles.sideSwitch}><Text style={styles.selectedSide}>FUN</Text><Pressable onPress={() => router.push('/chat')}><Text style={styles.sideLabel}>CHAT</Text></Pressable></View><Pressable accessibilityLabel="Create video" onPress={() => router.push('/upload')}><MaterialCommunityIcons name="camera-plus-outline" size={25} color="#fff" /></Pressable></View>
-      <View style={styles.tabs}>{tabs.map((t) => <Pressable key={t.id} onPress={() => { setTab(t.id); setActive(0); }} style={styles.tab}><Text style={[styles.tabText, t.id === tab && styles.tabSelected]}>{t.title}</Text>{t.id === tab && <View style={styles.underline} />}</Pressable>)}</View>
+      <View style={styles.topbar}><BrandLogo size="small" /><View style={styles.sideSwitch}><Text style={styles.selectedSide}>FUN</Text><Pressable onPress={() => router.push('/chat')}><Text style={styles.sideLabel}>CHAT</Text></Pressable></View><View style={styles.topActions}><Pressable accessibilityLabel="Search"><MaterialCommunityIcons name="magnify" size={25} color="#fff" /></Pressable><Pressable accessibilityLabel="Create video" onPress={() => router.push('/upload')}><MaterialCommunityIcons name="camera-outline" size={25} color="#fff" /></Pressable></View></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>{tabs.map((t) => <Pressable key={t.id} onPress={() => { setTab(t.id); setActive(0); }} style={styles.tab}><Text style={[styles.tabText, t.id === tab && styles.tabSelected]}>{t.title}</Text>{t.id === tab && <View style={styles.underline} />}</Pressable>)}</ScrollView>
     </View>
     <BottomNav active="fun" userId={userId} />
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#050505' }, feedHeader: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5, paddingTop: 2, paddingBottom: 8, backgroundColor: 'rgba(0,0,0,0.28)' }, topbar: { height: 48, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  screen: { flex: 1, backgroundColor: '#050505' }, feedHeader: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5, paddingTop: 2, paddingBottom: 8, backgroundColor: 'rgba(0,0,0,0.28)' }, topbar: { height: 48, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, topActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   brand: { color: '#fff', fontSize: 22, fontWeight: '900', letterSpacing: -1 }, sideSwitch: { flexDirection: 'row', gap: 20, alignItems: 'center' },
   selectedSide: { color: '#fff', fontSize: 14, fontWeight: '800', borderBottomWidth: 2, borderColor: PINK, paddingBottom: 5 }, sideLabel: { color: '#aaa', fontSize: 14, fontWeight: '700' }, topAction: { color: '#fff', fontSize: 29 },
-  tabs: { height: 42, flexDirection: 'row', justifyContent: 'center', gap: 20, alignItems: 'center', zIndex: 2 }, tab: { height: 38, justifyContent: 'center', alignItems: 'center' }, tabText: { color: '#aaa', fontWeight: '600', fontSize: 13 }, tabSelected: { color: '#fff' }, underline: { position: 'absolute', bottom: 1, width: 22, height: 2, backgroundColor: '#fff', borderRadius: 2 },
+  tabs: { height: 42, flexDirection: 'row', justifyContent: 'center', gap: 20, alignItems: 'center', zIndex: 2, paddingHorizontal: 14 }, tab: { height: 38, justifyContent: 'center', alignItems: 'center' }, tabText: { color: '#aaa', fontWeight: '600', fontSize: 14 }, tabSelected: { color: '#fff' }, underline: { position: 'absolute', bottom: 1, width: 22, height: 2, backgroundColor: '#fff', borderRadius: 2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 }, emptyTitle: { color: '#fff', fontSize: 22, fontWeight: '800', textAlign: 'center' }, helper: { color: '#aaa', marginTop: 10, textAlign: 'center' }, retry: { color: PINK, fontWeight: '700', marginTop: 20 }, primaryButton: { backgroundColor: PINK, marginTop: 20, paddingHorizontal: 25, paddingVertical: 13, borderRadius: 10 }, buttonText: { color: '#fff', fontWeight: '800' },
   videoCard: { backgroundColor: '#171717', justifyContent: 'flex-end' }, videoShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.12)' },
   videoInfo: { position: 'absolute', bottom: 25, left: 16, right: 84 }, creatorRow: { position: 'absolute', bottom: 135, left: 16, flexDirection: 'row', alignItems: 'center', gap: 10 }, creator: { color: '#fff', fontWeight: '800', fontSize: 16 },
