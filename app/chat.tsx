@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
+import { BrandLogo } from '../components/BrandLogo';
+import { BottomNav } from '../components/BottomNav';
 
 const pink = '#fe2c55';
 type Conversation = { id: string; last_message: string; last_at: string; other_id: string; username: string; display_name: string | null };
@@ -20,6 +23,9 @@ export default function ChatScreen() {
   const [error, setError] = useState('');
   const [profiles, setProfiles] = useState<Record<string, { username: string; display_name: string | null }>>({});
   const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState('All');
 
   useEffect(() => {
     let alive = true;
@@ -82,21 +88,82 @@ export default function ChatScreen() {
     if (!person) { setError('No user found with that username.'); return; }
     const { data: id, error: startError } = await supabase.rpc('start_conversation', { _other: person.id });
     if (startError || !id) { setError(startError?.message ?? 'Could not start chat.'); return; }
-    setDraft(''); setSelected(id as string); setError('');
+    setDraft(''); setSelected(id as string); setAdding(false); setError('');
   };
 
   const person = conversations.find((c) => c.id === selected);
+  const visibleConversations = conversations.filter((c) => `${c.display_name ?? ''} ${c.username}`.toLowerCase().includes(search.toLowerCase()));
   return <SafeAreaView style={styles.page} edges={['top','bottom']}>
-    <View style={styles.header}><Pressable onPress={() => selected ? setSelected(null) : router.back()}><Text style={styles.back}>‹</Text></Pressable><View style={{ flex: 1 }}><Text style={styles.title}>{selected ? person?.display_name || person?.username || profiles[person?.other_id ?? '']?.username || 'Chat' : 'Chat Side'}</Text><Text style={styles.subtitle}>{selected ? 'Messages stay in sync with Funtok' : 'Your conversations'}</Text></View><Text style={styles.brand}>FUN</Text></View>
+    <View style={styles.header}>
+      {selected ? <Pressable onPress={() => setSelected(null)}><Text style={styles.back}>‹</Text></Pressable> : <BrandLogo size="small" />}
+      <View style={styles.sideSwitch}><Pressable onPress={() => router.replace('/')}><Text style={styles.sideLabel}>FUN</Text></Pressable><Text style={styles.switchDivider} /><Text style={styles.selectedSide}>CHAT</Text></View>
+      <View style={styles.headerActions}>
+        {!selected && <Pressable onPress={() => setSearchOpen((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="magnify" size={23} color="#fff" /></Pressable>}
+        {!selected && <Pressable onPress={() => setAdding((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="message-plus-outline" size={22} color="#fff" /></Pressable>}
+      </View>
+    </View>
     {busy ? <ActivityIndicator color={pink} style={{ flex: 1 }} /> : error && !userId ? <View style={styles.empty}><Text style={styles.emptyTitle}>{error}</Text><Pressable onPress={() => router.push('/auth')}><Text style={styles.cta}>Sign in</Text></Pressable></View> : selected ? <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <FlatList data={messages} keyExtractor={(m) => m.id} contentContainerStyle={styles.messageList} renderItem={({ item }) => <View style={[styles.bubble, item.sender_id === userId ? styles.mine : styles.theirs]}><Text style={styles.message}>{item.text}</Text></View>} />
       <View style={styles.composer}><TextInput value={draft} onChangeText={setDraft} placeholder="Message..." placeholderTextColor="#888" style={styles.input} onSubmitEditing={() => void send()} /><Pressable style={styles.send} onPress={() => void send()}><Text style={{ color: '#fff', fontWeight: '800' }}>Send</Text></Pressable></View>
     </KeyboardAvoidingView> : <View style={{ flex: 1 }}>
-      <View style={styles.newChat}><TextInput value={draft} onChangeText={setDraft} placeholder="Start chat · enter username" placeholderTextColor="#888" autoCapitalize="none" style={styles.input} /><Pressable style={styles.send} onPress={() => void startChat()}><Text style={{ color: '#fff', fontWeight: '800' }}>Go</Text></Pressable></View>
+      {searchOpen && <View style={styles.searchWrap}><MaterialCommunityIcons name="magnify" size={18} color="#999" /><TextInput value={search} onChangeText={setSearch} placeholder="Search chats..." placeholderTextColor="#888" style={styles.searchInput} /></View>}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusRow}>
+        <Pressable style={styles.statusItem}><View style={styles.statusRing}><Text style={styles.statusLetter}>{userId ? (profiles[userId]?.username ?? 'Y').slice(0, 1).toUpperCase() : '+'}</Text><Text style={styles.statusPlus}>+</Text></View><Text numberOfLines={1} style={styles.statusLabel}>My status +</Text></Pressable>
+        {conversations.slice(0, 8).map((c) => <Pressable key={c.id} style={styles.statusItem} onPress={() => setSelected(c.id)}><View style={[styles.statusRing, styles.statusRingActive]}><Text style={styles.statusLetter}>{(c.display_name || c.username).slice(0, 1).toUpperCase()}</Text></View><Text numberOfLines={1} style={styles.statusLabel}>{c.display_name || c.username}</Text></Pressable>)}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Unread', 'Groups', 'Market'].map((value) => <Pressable key={value} onPress={() => setFilter(value)} style={[styles.filterChip, filter === value && styles.filterChipActive]}><Text style={[styles.filterLabel, filter === value && styles.filterLabelActive]}>{value}</Text></Pressable>)}</ScrollView>
+      {adding && <View style={styles.newChat}><TextInput value={draft} onChangeText={setDraft} placeholder="Enter username to start a chat" placeholderTextColor="#888" autoCapitalize="none" style={styles.input} /><Pressable style={styles.send} onPress={() => void startChat()}><Text style={{ color: '#fff', fontWeight: '800' }}>Go</Text></Pressable></View>}
       {!!error && <Text style={styles.error}>{error}</Text>}
-      <FlatList data={conversations} keyExtractor={(c) => c.id} ListEmptyComponent={<View style={styles.empty}><Text style={styles.emptyTitle}>No conversations yet</Text><Text style={styles.subtitle}>Start chatting with a Funtok username above.</Text></View>} renderItem={({ item }) => <Pressable style={styles.conversation} onPress={() => { setSelected(item.id); setError(''); }}><View style={styles.avatar}><Text style={styles.avatarText}>{(item.display_name || item.username).slice(0, 1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><Text style={styles.name}>{item.display_name || item.username}</Text><Text numberOfLines={1} style={styles.last}>{item.last_message || `@${item.username}`}</Text></View><Text style={styles.time}>{item.last_at ? new Date(item.last_at).toLocaleDateString() : ''}</Text></Pressable>} />
+      <FlatList data={visibleConversations} keyExtractor={(c) => c.id} ListEmptyComponent={<View style={styles.empty}><Text style={styles.emptyTitle}>No conversations yet</Text><Text style={styles.subtitle}>Start chatting with a Funtok username above.</Text></View>} renderItem={({ item }) => <Pressable style={styles.conversation} onPress={() => { setSelected(item.id); setError(''); }}><View style={styles.avatar}><Text style={styles.avatarText}>{(item.display_name || item.username).slice(0, 1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><View style={styles.conversationHeading}><Text style={styles.name}>{item.display_name || item.username}</Text><Text style={styles.time}>{item.last_at ? new Date(item.last_at).toLocaleDateString() : ''}</Text></View><Text numberOfLines={1} style={styles.last}>{item.last_message || `@${item.username}`}</Text></View></Pressable>} />
     </View>}
+    {!selected && <BottomNav active="chat" userId={userId || undefined} />}
   </SafeAreaView>;
 }
 
-const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#080808' }, header: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#333' }, back: { color: '#fff', fontSize: 35, width: 25 }, title: { color: '#fff', fontWeight: '800', fontSize: 18 }, subtitle: { color: '#999', fontSize: 12, marginTop: 3 }, brand: { color: pink, fontWeight: '900' }, empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 }, emptyTitle: { color: '#fff', fontWeight: '800', fontSize: 18, textAlign: 'center', marginBottom: 8 }, cta: { color: pink, marginTop: 15, fontWeight: '800' }, newChat: { flexDirection: 'row', gap: 8, padding: 12 }, input: { flex: 1, color: '#fff', backgroundColor: '#202020', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 }, send: { backgroundColor: pink, paddingHorizontal: 16, borderRadius: 22, justifyContent: 'center' }, error: { color: '#ff9bac', paddingHorizontal: 16 }, conversation: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#222' }, avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#323232', alignItems: 'center', justifyContent: 'center' }, avatarText: { color: '#fff', fontSize: 19, fontWeight: '800' }, name: { color: '#fff', fontWeight: '700', fontSize: 15 }, last: { color: '#aaa', marginTop: 4, fontSize: 13 }, time: { color: '#888', fontSize: 11 }, messageList: { padding: 14, gap: 10 }, bubble: { maxWidth: '80%', borderRadius: 18, padding: 11 }, mine: { alignSelf: 'flex-end', backgroundColor: '#a91e3b' }, theirs: { alignSelf: 'flex-start', backgroundColor: '#292929' }, message: { color: '#fff', fontSize: 15 }, composer: { flexDirection: 'row', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#333' } });
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: '#080808' },
+  header: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' },
+  back: { color: '#fff', fontSize: 35, width: 25 },
+  title: { color: '#fff', fontWeight: '800', fontSize: 18 },
+  subtitle: { color: '#999', fontSize: 12, marginTop: 3 },
+  sideSwitch: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  sideLabel: { color: '#999', fontSize: 13, fontWeight: '700' },
+  selectedSide: { color: '#fff', fontSize: 13, fontWeight: '800', paddingVertical: 5, borderBottomWidth: 2, borderBottomColor: pink },
+  switchDivider: { width: 1, height: 16, backgroundColor: '#444' },
+  headerActions: { flexDirection: 'row', gap: 2 },
+  iconButton: { width: 34, height: 36, alignItems: 'center', justifyContent: 'center' },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
+  emptyTitle: { color: '#fff', fontWeight: '800', fontSize: 18, textAlign: 'center', marginBottom: 8 },
+  cta: { color: pink, marginTop: 15, fontWeight: '800' },
+  searchWrap: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#202020', borderRadius: 22, marginHorizontal: 14, marginTop: 10, paddingHorizontal: 12 },
+  searchInput: { flex: 1, color: '#fff', paddingVertical: 8 },
+  statusRow: { gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  statusItem: { width: 62, alignItems: 'center', gap: 5 },
+  statusRing: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#242424', borderWidth: 1, borderColor: '#454545', alignItems: 'center', justifyContent: 'center' },
+  statusRingActive: { borderWidth: 2, borderColor: pink },
+  statusLetter: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  statusPlus: { position: 'absolute', right: -2, bottom: -1, color: '#fff', backgroundColor: pink, width: 20, height: 20, borderRadius: 10, textAlign: 'center', lineHeight: 20, fontSize: 15, overflow: 'hidden' },
+  statusLabel: { color: '#aaa', fontSize: 10, maxWidth: 60 },
+  filterRow: { gap: 8, paddingHorizontal: 14, paddingBottom: 10 },
+  filterChip: { height: 34, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 15, justifyContent: 'center' },
+  filterChipActive: { backgroundColor: 'rgba(254,44,85,0.16)', borderColor: 'rgba(254,44,85,0.24)' },
+  filterLabel: { color: '#aaa', fontSize: 12, fontWeight: '600' },
+  filterLabelActive: { color: pink },
+  newChat: { flexDirection: 'row', gap: 8, padding: 12 },
+  input: { flex: 1, color: '#fff', backgroundColor: '#202020', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 },
+  send: { backgroundColor: pink, paddingHorizontal: 16, borderRadius: 22, justifyContent: 'center' },
+  error: { color: '#ff9bac', paddingHorizontal: 16 },
+  conversation: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 10, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.08)' },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#323232', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#444' },
+  avatarText: { color: '#fff', fontSize: 19, fontWeight: '800' },
+  conversationHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  name: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  last: { color: '#aaa', marginTop: 4, fontSize: 13 },
+  time: { color: '#888', fontSize: 11 },
+  messageList: { padding: 14, gap: 10 },
+  bubble: { maxWidth: '80%', borderRadius: 18, padding: 11 },
+  mine: { alignSelf: 'flex-end', backgroundColor: '#91304d' },
+  theirs: { alignSelf: 'flex-start', backgroundColor: '#292929' },
+  message: { color: '#fff', fontSize: 15 },
+  composer: { flexDirection: 'row', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#333' },
+});

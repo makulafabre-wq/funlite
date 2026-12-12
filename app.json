@@ -14,7 +14,7 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash-logo.png",
-          "imageWidth": 180,
+          "imageWidth": 240,
           "resizeMode": "contain",
           "backgroundColor": "#080808"
         }
@@ -38,7 +38,7 @@
       "minSdkVersion": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#fe2c55"
+        "backgroundColor": "#7137c8"
       },
       "permissions": ["android.permission.INTERNET"]
     },

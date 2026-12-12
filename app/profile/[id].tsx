@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
+import { BottomNav } from '../../components/BottomNav';
 
 const PINK = '#fe2c55';
 
@@ -92,7 +93,7 @@ export default function ProfileScreen() {
   return <SafeAreaView style={styles.page} edges={['top','bottom']}>
     <View style={styles.header}><Pressable onPress={() => router.back()}><Text style={styles.back}>‹</Text></Pressable><Text style={styles.headerTitle}>Profile</Text><Pressable onPress={() => void load()}><Text style={styles.headerAction}>↻</Text></Pressable></View>
     {loading ? <ActivityIndicator color={PINK} style={{ flex: 1 }} /> : !profile ? <View style={styles.empty}><Text style={styles.emptyText}>Profile not found</Text></View> : <>
-      <View style={styles.cover}><Text style={styles.coverText}>FUNTOK</Text></View>
+      <View style={styles.cover}><Text style={styles.coverText}>Funtok</Text></View>
       <View style={styles.identity}>
         <View style={styles.avatar}><Text style={styles.avatarText}>{(profile.display_name || profile.username).slice(0, 1).toUpperCase()}</Text></View>
         <View style={styles.actions}>{me === id ? <Pressable onPress={() => { setDisplayName(profile.display_name || profile.username); setBio(profile.bio || ''); setEditing(true); }} style={styles.secondaryButton}><Text style={styles.secondaryText}>Edit Profile</Text></Pressable> : <><Pressable onPress={() => void toggleFollow()} style={[styles.primaryButton, following && styles.secondaryButton]}><Text style={following ? styles.secondaryText : styles.primaryText}>{following ? 'Following' : 'Follow'}</Text></Pressable><Pressable onPress={() => router.push({ pathname: '/chat', params: { user: id } })} style={styles.messageButton}><Text style={styles.secondaryText}>Chat</Text></Pressable></>}</View>
@@ -102,6 +103,7 @@ export default function ProfileScreen() {
       <View style={styles.tabs}><Pressable onPress={() => setTab('videos')} style={[styles.tab, tab === 'videos' && styles.tabActive]}><Text style={[styles.tabText, tab === 'videos' && styles.tabTextActive]}>Videos ({videos.length})</Text></Pressable><Pressable onPress={() => setTab('market')} style={[styles.tab, tab === 'market' && styles.tabActive]}><Text style={[styles.tabText, tab === 'market' && styles.tabTextActive]}>Market ({market.length})</Text></Pressable></View>
       {tab === 'videos' ? <FlatList data={videos} numColumns={3} keyExtractor={(v) => v.id} contentContainerStyle={{ paddingTop: 2 }} renderItem={({ item }) => <View style={styles.videoTile}><Image source={{ uri: `https://vz-e91c29a7-705.b-cdn.net/${item.bunny_video_id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} /><Text style={styles.views}>▶ {item.views_count ?? 0}</Text></View>} ListEmptyComponent={<Text style={styles.emptyGrid}>No videos yet</Text>} /> : <FlatList data={market} keyExtractor={(m) => m.id} renderItem={({ item }) => <View style={styles.listing}><Text style={styles.listingTitle}>{item.title}</Text><Text style={styles.listingPrice}>{item.currency || 'UGX'} {Number(item.price).toLocaleString()}</Text></View>} ListEmptyComponent={<Text style={styles.emptyGrid}>No listings yet</Text>} />}
     </>}
+    <BottomNav active="profile" userId={me || undefined} />
     <Modal visible={editing} transparent animationType="slide" onRequestClose={() => setEditing(false)}><View style={styles.editBackdrop}><View style={styles.editCard}><Text style={styles.editTitle}>Edit Profile</Text><Pressable onPress={() => void pickPhoto()} style={styles.photoButton}><Text style={styles.photoText}>{photo ? 'Photo selected' : 'Choose profile picture'}</Text></Pressable><TextInput value={displayName} onChangeText={setDisplayName} placeholder="Display name" placeholderTextColor="#888" style={styles.input} /><TextInput value={bio} onChangeText={setBio} placeholder="Bio" placeholderTextColor="#888" style={[styles.input, styles.bioInput]} multiline maxLength={160} /><View style={styles.editActions}><Pressable onPress={() => setEditing(false)} style={styles.cancelButton}><Text style={styles.secondaryText}>Cancel</Text></Pressable><Pressable onPress={() => void save()} disabled={saving} style={styles.primaryButton}><Text style={styles.primaryText}>{saving ? 'Saving...' : 'Save'}</Text></Pressable></View></View></View></Modal>
   </SafeAreaView>;
 }
