@@ -13,6 +13,9 @@ export type FeedVideo = {
   views_count: number;
   sound_name: string | null;
   location: string | null;
+  allow_comments: boolean;
+  allow_duet: boolean;
+  hashtags: string[] | null;
   profiles: { username: string; display_name: string | null; avatar_url: string | null } | null;
 };
 

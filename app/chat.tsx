@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
 
 const pink = '#fe2c55';
 type Conversation = { id: string; last_message: string; last_at: string; other_id: string; username: string; display_name: string | null };
-type Message = { id: string; sender_id: string; text: string; created_at: string };
+type Message = { id: string; sender_id: string; text: string; created_at: string; image_url?: string | null; file_url?: string | null; video_share_id?: string | null; video_row_id?: string | null };
 
 export default function ChatScreen() {
-  const { conversation: requested } = useLocalSearchParams<{ conversation?: string }>();
+  const { conversation: requested, user: requestedUser } = useLocalSearchParams<{ conversation?: string; user?: string }>();
   const [userId, setUserId] = useState('');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<string | null>(requested ?? null);
@@ -18,6 +19,7 @@ export default function ChatScreen() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [profiles, setProfiles] = useState<Record<string, { username: string; display_name: string | null }>>({});
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -26,6 +28,10 @@ export default function ChatScreen() {
       const me = session.session?.user.id;
       if (!me) { if (alive) { setBusy(false); setError('Sign in to use Funtok chat.'); } return; }
       setUserId(me);
+      if (requestedUser && requestedUser !== me) {
+        const { data: id, error: startError } = await supabase!.rpc('start_conversation', { _other: requestedUser });
+        if (!startError && id) setSelected(id as string);
+      }
       const { data: memberships, error: memberError } = await supabase!.from('conversation_members').select('conversation_id,user_id,unread').eq('user_id', me);
       if (memberError) throw memberError;
       const ids = (memberships ?? []).map((m) => m.conversation_id);
@@ -48,15 +54,16 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (!selected || !supabase) return;
+    const client = supabase;
     let alive = true;
     const load = async () => {
-      const { data } = await supabase!.from('messages').select('id,sender_id,text,created_at').eq('conversation_id', selected).order('created_at', { ascending: true }).limit(300);
+      const { data } = await client.from('messages').select('id,sender_id,text,created_at').eq('conversation_id', selected).order('created_at', { ascending: true }).limit(300);
       if (alive) setMessages((data ?? []) as Message[]);
     };
     void load();
-    const channel = supabase.channel(`native-chat-${selected}`).on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selected}` }, load).subscribe();
-    void supabase.rpc('mark_read', { _cid: selected });
-    return () => { alive = false; void supabase.removeChannel(channel); };
+    const channel = client.channel(`native-chat-${selected}`).on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selected}` }, load).subscribe();
+    void client.rpc('mark_read', { _cid: selected });
+    return () => { alive = false; void client.removeChannel(channel); };
   }, [selected]);
 
   const send = async () => {

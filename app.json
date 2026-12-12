@@ -25,6 +25,7 @@
     "android": {
       "package": "com.funtok.app",
       "edgeToEdgeEnabled": true,
+      "minSdkVersion": 21,
       "permissions": ["android.permission.INTERNET"]
     },
     "experiments": { "typedRoutes": true }
