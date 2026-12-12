@@ -40,7 +40,7 @@ jobs:
           EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build debug APK
+      - name: Build release APK
         env:
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
@@ -48,11 +48,11 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: funtok-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: funtok-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
