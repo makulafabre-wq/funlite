@@ -3,12 +3,22 @@
     "name": "Funtok",
     "slug": "funlite",
     "scheme": "funtok",
+    "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-logo.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#080808"
+        }
+      ],
       [
         "expo-image-picker",
         {
@@ -26,6 +36,10 @@
       "package": "com.funtok.app",
       "edgeToEdgeEnabled": true,
       "minSdkVersion": 21,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#fe2c55"
+      },
       "permissions": ["android.permission.INTERNET"]
     },
     "experiments": { "typedRoutes": true }
