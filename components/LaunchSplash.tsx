@@ -28,7 +28,7 @@ export function LaunchSplash() {
   return (
     <Animated.View pointerEvents="none" style={[styles.screen, { opacity }]}>
       <Animated.View style={[styles.brand, { transform: [{ scale }] }]}>
-        <Image source={require('../assets/icon.png')} style={styles.logo} resizeMode="contain" />
+        <Image source={require('../assets/brand-mark.png')} style={styles.logo} resizeMode="contain" />
         <Text style={styles.wordmark}>Funtok</Text>
         <Text style={styles.tagline}>Infinite happiness and save data</Text>
       </Animated.View>
