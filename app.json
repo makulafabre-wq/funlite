@@ -16,7 +16,7 @@
           "image": "./assets/splash-logo.png",
           "imageWidth": 300,
           "resizeMode": "contain",
-          "backgroundColor": "#080808"
+          "backgroundColor": "#050505"
         }
       ],
       [
@@ -34,7 +34,7 @@
     },
     "android": {
       "package": "com.funtok.app",
-      "edgeToEdgeEnabled": true,
+      "edgeToEdgeEnabled": false,
       "minSdkVersion": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -46,6 +46,11 @@
       "backgroundColor": "#050505",
       "barStyle": "light-content",
       "enforceContrast": false
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#050505",
+      "barStyle": "light-content",
+      "translucent": false
     },
     "experiments": { "typedRoutes": true }
   }

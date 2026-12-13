@@ -4,5 +4,5 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LaunchSplash } from '../components/LaunchSplash';
 
 export default function RootLayout() {
-  return <SafeAreaProvider><StatusBar style="light" /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#050505' } }} /><LaunchSplash /></SafeAreaProvider>;
+  return <SafeAreaProvider><StatusBar style="light" backgroundColor="#050505" translucent={false} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#050505' } }} /><LaunchSplash /></SafeAreaProvider>;
 }
