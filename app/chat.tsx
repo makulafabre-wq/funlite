@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   time: { color: '#888', fontSize: 11 },
   messageList: { padding: 14, gap: 10 },
   bubble: { maxWidth: '80%', borderRadius: 18, padding: 11 },
-  mine: { alignSelf: 'flex-end', backgroundColor: '#91304d' },
+  mine: { alignSelf: 'flex-end', backgroundColor: '#612b58', borderWidth: 1, borderColor: 'rgba(254,44,85,0.34)' },
   theirs: { alignSelf: 'flex-start', backgroundColor: '#292929' },
   message: { color: '#fff', fontSize: 15 },
   composer: { flexDirection: 'row', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#333' },

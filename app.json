@@ -2,7 +2,7 @@
   "expo": {
     "name": "Funtok",
     "slug": "funlite",
-    "scheme": "funtok",
+    "scheme": ["funtok", "com.funtok.app"],
     "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -57,9 +57,10 @@
       "enforceContrast": false
     },
     "androidStatusBar": {
-      "backgroundColor": "#050505",
+      "backgroundColor": "#090a1d",
       "barStyle": "light-content",
-      "translucent": false
+      "translucent": false,
+      "hidden": true
     },
     "experiments": {
       "typedRoutes": true

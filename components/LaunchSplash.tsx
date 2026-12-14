@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 
@@ -28,6 +29,8 @@ export function LaunchSplash() {
 
   const rotate = rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (
+    <>
+    <StatusBar hidden />
     <Animated.View pointerEvents="none" style={[styles.screen, { opacity }]}>
       <View style={styles.decorLeft} />
       <View style={[styles.decorRight, { transform: [{ rotate: '-12deg' }] }]} />
@@ -51,6 +54,7 @@ export function LaunchSplash() {
         <Text style={styles.footerVersion}>v2.0</Text>
       </View>
     </Animated.View>
+    </>
   );
 }
 
