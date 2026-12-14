@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import { BottomNav } from '../../components/BottomNav';
+import { avatarUrl } from '../../lib/avatar';
 
 const PINK = '#fe2c55';
 
@@ -24,6 +25,7 @@ export default function ProfileScreen() {
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [avatar, setAvatar] = useState<string | null>(null);
 
   const load = async () => {
     if (!supabase || !id) return;
@@ -36,6 +38,7 @@ export default function ProfileScreen() {
     ]);
     setMe(session.session?.user.id ?? '');
     setProfile(p as Profile | null);
+    setAvatar(await avatarUrl(supabase, (p as Profile | null)?.avatar_url));
     setVideos((vids ?? []) as typeof videos);
     setMarket((listings ?? []) as typeof market);
     if (session.session?.user.id) {
@@ -80,7 +83,10 @@ export default function ProfileScreen() {
       const { error } = await supabase.from('profiles').update({
         display_name: displayName.trim().slice(0, 50) || null,
         bio: bio.trim().slice(0, 160) || null,
+        chat_display_name: displayName.trim().slice(0, 50) || null,
+        chat_bio: bio.trim().slice(0, 160) || null,
         ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
+        ...(avatarUrl ? { chat_avatar_url: avatarUrl } : {}),
       }).eq('id', me);
       if (error) throw error;
       setEditing(false);
@@ -95,7 +101,7 @@ export default function ProfileScreen() {
     {loading ? <ActivityIndicator color={PINK} style={{ flex: 1 }} /> : !profile ? <View style={styles.empty}><Text style={styles.emptyText}>Profile not found</Text></View> : <>
       <View style={styles.cover}><Text style={styles.coverText}>Funtok</Text></View>
       <View style={styles.identity}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>{(profile.display_name || profile.username).slice(0, 1).toUpperCase()}</Text></View>
+        <View style={styles.avatar}>{avatar ? <Image source={{ uri: avatar }} style={StyleSheet.absoluteFill} /> : <Text style={styles.avatarText}>{(profile.display_name || profile.username).slice(0, 1).toUpperCase()}</Text>}</View>
         <View style={styles.actions}>{me === id ? <Pressable onPress={() => { setDisplayName(profile.display_name || profile.username); setBio(profile.bio || ''); setEditing(true); }} style={styles.secondaryButton}><Text style={styles.secondaryText}>Edit Profile</Text></Pressable> : <><Pressable onPress={() => void toggleFollow()} style={[styles.primaryButton, following && styles.secondaryButton]}><Text style={following ? styles.secondaryText : styles.primaryText}>{following ? 'Following' : 'Follow'}</Text></Pressable><Pressable onPress={() => router.push({ pathname: '/chat', params: { user: id } })} style={styles.messageButton}><Text style={styles.secondaryText}>Chat</Text></Pressable></>}</View>
       </View>
       <View style={styles.details}><Text style={styles.name}>{profile.display_name || profile.username}</Text><Text style={styles.username}>@{profile.username}</Text>{!!profile.bio && <Text style={styles.bio}>{profile.bio}</Text>}<Text style={styles.active}>● Active on Funtok</Text></View>

@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
+import * as tus from 'tus-js-client';
 
 const pink = '#fe2c55';
 export default function UploadScreen() {
@@ -31,10 +32,22 @@ export default function UploadScreen() {
       const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: JSON.stringify({ title: caption.trim() || asset.fileName || 'Funtok video' }) });
       if (!ticketResponse.ok) throw new Error('Could not get a secure upload ticket.');
       const ticket = await ticketResponse.json() as { videoId: string; libraryId: string; signature: string; expire: number; uploadUrl?: string };
-      const fileResponse = await fetch(asset.uri);
-      const blob = await fileResponse.blob();
-      const upload = await fetch(ticket.uploadUrl || 'https://video.bunnycdn.com/tusupload', { method: 'POST', headers: { AuthorizationSignature: ticket.signature, AuthorizationExpire: String(ticket.expire), VideoId: ticket.videoId, LibraryId: ticket.libraryId, 'Tus-Resumable': '1.0.0', 'Upload-Length': String(blob.size), 'Upload-Metadata': `title ${btoa(caption || 'Funtok video')}`, 'Content-Type': 'application/offset+octet-stream' }, body: blob });
-      if (!upload.ok) throw new Error('The video upload did not finish. Please retry.');
+      await new Promise<void>((resolve, reject) => {
+        const upload = new tus.Upload(asset as unknown as Blob, {
+          endpoint: ticket.uploadUrl || 'https://video.bunnycdn.com/tusupload',
+          retryDelays: [0, 3000, 5000, 10000],
+          metadata: { title: caption.trim() || asset.fileName || 'Funtok video' },
+          headers: {
+            AuthorizationSignature: ticket.signature,
+            AuthorizationExpire: String(ticket.expire),
+            VideoId: ticket.videoId,
+            LibraryId: ticket.libraryId,
+          },
+          onError: (error) => reject(error),
+          onSuccess: () => resolve(),
+        });
+        upload.start();
+      });
       const cdn = 'https://vz-e91c29a7-705.b-cdn.net';
       const hashtags = (caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((tag) => tag.slice(1).toLowerCase());
       const { error } = await supabase.from('videos').insert({

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,7 +13,7 @@ type Conversation = { id: string; last_message: string; last_at: string; other_i
 type Message = { id: string; sender_id: string; text: string; created_at: string; image_url?: string | null; file_url?: string | null; video_share_id?: string | null; video_row_id?: string | null };
 
 export default function ChatScreen() {
-  const { conversation: requested, user: requestedUser } = useLocalSearchParams<{ conversation?: string; user?: string }>();
+  const { conversation: requested, user: requestedUser, video: requestedVideo, videoRow: requestedVideoRow } = useLocalSearchParams<{ conversation?: string; user?: string; video?: string; videoRow?: string }>();
   const [userId, setUserId] = useState('');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<string | null>(requested ?? null);
@@ -26,6 +26,7 @@ export default function ChatScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('All');
+  const sharedVideoKeys = useRef(new Set<string>());
 
   useEffect(() => {
     let alive = true;
@@ -71,6 +72,23 @@ export default function ChatScreen() {
     void client.rpc('mark_read', { _cid: selected });
     return () => { alive = false; void client.removeChannel(channel); };
   }, [selected]);
+
+  useEffect(() => {
+    if (!selected || !supabase || !requestedVideo || !userId) return;
+    const key = `${selected}:${requestedVideo}`;
+    if (sharedVideoKeys.current.has(key)) return;
+    sharedVideoKeys.current.add(key);
+    void supabase.from('messages').insert({
+      conversation_id: selected,
+      sender_id: userId,
+      text: '',
+      video_share_id: requestedVideo,
+      video_row_id: requestedVideoRow || null,
+    }).then(({ error }) => {
+      if (error) sharedVideoKeys.current.delete(key);
+      else setError('');
+    });
+  }, [selected, requestedVideo, requestedVideoRow, userId]);
 
   const send = async () => {
     const text = draft.trim();

@@ -26,7 +26,14 @@
           "cameraPermission": "Allow Funtok to record videos."
         }
       ],
-      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }]
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
+      "expo-web-browser"
     ],
     "ios": {
       "supportsTablet": false,
@@ -40,7 +47,9 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0b0d1e"
       },
-      "permissions": ["android.permission.INTERNET"]
+      "permissions": [
+        "android.permission.INTERNET"
+      ]
     },
     "androidNavigationBar": {
       "backgroundColor": "#050505",
@@ -52,6 +61,8 @@
       "barStyle": "light-content",
       "translucent": false
     },
-    "experiments": { "typedRoutes": true }
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }
