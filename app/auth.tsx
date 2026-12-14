@@ -72,7 +72,11 @@ export default function AuthScreen() {
     setBusy(true);
     try {
       const result = creating
-        ? await supabase.auth.signUp({ email: cleanEmail, password })
+        ? await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: { emailRedirectTo: `${appOrigin}/auth-callback` },
+          })
         : await supabase.auth.signInWithPassword({ email: cleanEmail, password });
       if (result.error) {
         if (result.error.code === 'email_not_confirmed' || result.error.message.toLowerCase().includes('email not confirmed')) {
@@ -97,7 +101,11 @@ export default function AuthScreen() {
     if (!supabase || !confirmationEmail || busy) return;
     setBusy(true);
     try {
-      const { error } = await supabase.auth.resend({ type: 'signup', email: confirmationEmail });
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: confirmationEmail,
+        options: { emailRedirectTo: `${appOrigin}/auth-callback` },
+      });
       if (error) throw error;
       Alert.alert('Email sent', 'Check your inbox and spam folder for the confirmation link.');
     } catch (error) {
