@@ -7,14 +7,14 @@ export function BrandLogo({ size = 'medium' }: { size?: 'small' | 'medium' }) {
   return (
     <View style={styles.row}>
       <View style={{ width: dimension, height: dimension }}>
-        <LinearGradient colors={['#9b3cff', '#fe2c55']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.mark, { borderRadius: size === 'small' ? 9 : 12 }]}>
+        <LinearGradient colors={['#9b3cff', '#FB2C5F']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.mark, { borderRadius: size === 'small' ? 9 : 12 }]}>
           <Svg width={dimension * 0.56} height={dimension * 0.56} viewBox="0 0 24 24">
             <Path d="M12 1.5 14.7 9.3 22.5 12 14.7 14.7 12 22.5 9.3 14.7 1.5 12 9.3 9.3Z" fill="#fff" />
           </Svg>
         </LinearGradient>
         <View style={styles.diamond} />
       </View>
-      <Text style={[styles.name, size === 'small' && styles.smallName]}>Funtok</Text>
+      <Text allowFontScaling={false} style={[styles.name, size === 'small' && styles.smallName]}>Funtok</Text>
     </View>
   );
 }

@@ -6,7 +6,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../lib/supabase';
 import { BrandLogo } from '../components/BrandLogo';
 
-const pink = '#fe2c55';
+const pink = '#FB2C5F';
 const appOrigin = 'https://funtok-africa.lovable.app';
 const nativeCallback = 'com.funtok.app://oauth-callback';
 
@@ -114,27 +114,27 @@ export default function AuthScreen() {
       setBusy(false);
     }
   };
-  return <SafeAreaView style={styles.page}><View pointerEvents="none" style={styles.glowPink} /><View pointerEvents="none" style={styles.glowPurple} /><Pressable onPress={() => router.back()}><Text style={styles.back}>‹</Text></Pressable><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><View style={styles.content}><BrandLogo /><Text style={styles.heading}>{creating ? 'Join Funtok' : 'Welcome back'}</Text><Text style={styles.subtitle}>Sign in to your Fun Side and Chat Side.</Text><Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text style={styles.googleMark}>G</Text><Text style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable><View style={styles.divider}><View style={styles.rule} /><Text style={styles.or}>or</Text><View style={styles.rule} /></View><TextInput editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#888" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType="next" style={styles.input} /><TextInput editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#888" secureTextEntry autoComplete={creating ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} /><Pressable disabled={busy} onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{creating ? 'Create account' : 'Sign in'}</Text>}</Pressable>{!!confirmationEmail && <Pressable disabled={busy} onPress={() => void resendConfirmation()}><Text style={styles.resend}>Resend confirmation email to {confirmationEmail}</Text></Pressable>}<Pressable disabled={busy} onPress={() => { setCreating((v) => !v); setConfirmationEmail(''); }}><Text style={styles.toggle}>{creating ? 'Already have an account? Sign in' : 'New to Funtok? Create an account'}</Text></Pressable></View></KeyboardAvoidingView></SafeAreaView>;
+  return <SafeAreaView style={styles.page}><View pointerEvents="none" style={styles.glowPink} /><View pointerEvents="none" style={styles.glowPurple} /><Pressable onPress={() => router.back()}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><View style={styles.content}><BrandLogo /><Text allowFontScaling={false} style={styles.heading}>{creating ? 'Join Funtok' : 'Welcome back'}</Text><Text allowFontScaling={false} style={styles.subtitle}>Sign in to your Fun Side and Chat Side.</Text><Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text allowFontScaling={false} style={styles.googleMark}>G</Text><Text allowFontScaling={false} style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable><View style={styles.divider}><View style={styles.rule} /><Text allowFontScaling={false} style={styles.or}>or</Text><View style={styles.rule} /></View><TextInput allowFontScaling={false} editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#97989F" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType="next" style={styles.input} /><TextInput allowFontScaling={false} editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#97989F" secureTextEntry autoComplete={creating ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} /><Pressable disabled={busy} onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text allowFontScaling={false} style={styles.buttonText}>{creating ? 'Create account' : 'Sign in'}</Text>}</Pressable>{!!confirmationEmail && <Pressable disabled={busy} onPress={() => void resendConfirmation()}><Text allowFontScaling={false} style={styles.resend}>Resend confirmation email to {confirmationEmail}</Text></Pressable>}<Pressable disabled={busy} onPress={() => { setCreating((v) => !v); setConfirmationEmail(''); }}><Text allowFontScaling={false} style={styles.toggle}>{creating ? 'Already have an account? Sign in' : 'New to Funtok? Create an account'}</Text></Pressable></View></KeyboardAvoidingView></SafeAreaView>;
 }
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#050505', padding: 20, overflow: 'hidden' },
+  page: { flex: 1, backgroundColor: '#000000', padding: 20, overflow: 'hidden' },
   keyboard: { flex: 1 },
-  glowPink: { position: 'absolute', top: 100, right: -120, width: 280, height: 280, borderRadius: 140, backgroundColor: 'rgba(254,44,85,0.12)' },
+  glowPink: { position: 'absolute', top: 100, right: -120, width: 280, height: 280, borderRadius: 140, backgroundColor: 'rgba(251,44,95,0.12)' },
   glowPurple: { position: 'absolute', bottom: 60, left: -150, width: 320, height: 320, borderRadius: 160, backgroundColor: 'rgba(135,72,255,0.1)' },
   back: { color: '#fff', fontSize: 38 },
   content: { flex: 1, justifyContent: 'center', paddingBottom: 30, gap: 12 },
   heading: { color: '#fff', fontSize: 27, fontWeight: '900', textAlign: 'center', marginTop: 12 },
-  subtitle: { color: '#aaa', fontSize: 14, textAlign: 'center', marginBottom: 10 },
+  subtitle: { color: '#97989F', fontSize: 14, textAlign: 'center', marginBottom: 10 },
   googleButton: { height: 50, borderRadius: 12, backgroundColor: '#131314', borderWidth: 1, borderColor: 'rgba(255,255,255,0.38)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, marginTop: 16 },
   googleMark: { color: '#4285f4', fontSize: 18, fontWeight: '900' },
   googleText: { color: '#e3e3e3', fontSize: 14, fontWeight: '600' },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 2 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: '#383838' },
-  or: { color: '#888', fontSize: 12 },
+  or: { color: '#97989F', fontSize: 12 },
   input: { color: '#fff', backgroundColor: 'rgba(32,32,32,0.94)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderRadius: 12, paddingHorizontal: 15, minHeight: 50 },
   button: { backgroundColor: pink, borderRadius: 12, minHeight: 50, padding: 14, alignItems: 'center', justifyContent: 'center', marginTop: 2, shadowColor: pink, shadowOpacity: 0.6, shadowRadius: 16, elevation: 8 },
   disabled: { opacity: 0.7 },
   buttonText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  toggle: { color: '#aaa', textAlign: 'center', marginTop: 9, fontWeight: '500', fontSize: 13 },
+  toggle: { color: '#97989F', textAlign: 'center', marginTop: 9, fontWeight: '500', fontSize: 13 },
   resend: { color: pink, textAlign: 'center', marginTop: 6, fontWeight: '700', fontSize: 12 },
 });

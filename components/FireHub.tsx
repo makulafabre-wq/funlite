@@ -4,7 +4,7 @@ import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Tex
 import { supabase } from '../lib/supabase';
 import { avatarUrl } from '../lib/avatar';
 
-const PINK = '#fe2c55';
+const PINK = '#FB2C5F';
 
 export function FireHub() {
   const [rooms, setRooms] = useState<Array<{ id: string; host_id: string; guest_id: string | null; host_votes: number; guest_votes: number }>>([]);
@@ -50,42 +50,42 @@ export function FireHub() {
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.heading}>
         <MaterialCommunityIcons name="fire" size={25} color={PINK} />
-        <Text style={styles.title}>Fire Live</Text>
+        <Text allowFontScaling={false} style={styles.title}>Fire Live</Text>
       </View>
       <View style={styles.cards}>
         <Pressable onPress={() => void join('battle')} style={[styles.card, styles.battle]}>
           <MaterialCommunityIcons name="sword-cross" size={25} color="#fff" />
-          <Text style={styles.cardTitle}>1v1 Battle</Text>
-          <Text style={styles.cardSubtitle}>3-minute battle</Text>
+          <Text allowFontScaling={false} style={styles.cardTitle}>1v1 Battle</Text>
+          <Text allowFontScaling={false} style={styles.cardSubtitle}>3-minute battle</Text>
         </Pressable>
         <Pressable onPress={() => void join('random')} style={styles.card}>
           <MaterialCommunityIcons name="shuffle-variant" size={25} color={PINK} />
-          <Text style={styles.cardTitle}>Random Live</Text>
-          <Text style={styles.cardSubtitle}>Meet someone new</Text>
+          <Text allowFontScaling={false} style={styles.cardTitle}>Random Live</Text>
+          <Text allowFontScaling={false} style={styles.cardSubtitle}>Meet someone new</Text>
         </Pressable>
       </View>
       <View style={styles.groupCard}>
         <View style={styles.groupIcon}><MaterialCommunityIcons name="account-group-outline" size={25} color="#c7a2ff" /></View>
         <View style={styles.groupCopy}>
-          <Text style={styles.cardTitle}>Group Live</Text>
-          <Text style={styles.cardSubtitle}>Join creators and friends</Text>
+          <Text allowFontScaling={false} style={styles.cardTitle}>Group Live</Text>
+          <Text allowFontScaling={false} style={styles.cardSubtitle}>Join creators and friends</Text>
         </View>
-        <MaterialCommunityIcons name="chevron-right" size={24} color="#aaa" />
+        <MaterialCommunityIcons name="chevron-right" size={24} color="#97989F" />
       </View>
-      <Text style={styles.sectionTitle}>LIVE BATTLES NOW</Text>
+      <Text allowFontScaling={false} style={styles.sectionTitle}>LIVE BATTLES NOW</Text>
       {loading ? <ActivityIndicator color={PINK} /> : rooms.length === 0 ? <View style={styles.emptyLive}>
-        <MaterialCommunityIcons name="broadcast" size={24} color="#777" />
-        <Text style={styles.emptyText}>No battles live right now.</Text>
+        <MaterialCommunityIcons name="broadcast" size={24} color="#97989F" />
+        <Text allowFontScaling={false} style={styles.emptyText}>No battles live right now.</Text>
       </View> : <View style={styles.roomList}>{rooms.map((room) => {
         const host = profiles[room.host_id];
         const guest = room.guest_id ? profiles[room.guest_id] : null;
         return <View key={room.id} style={styles.roomRow}>
           <View style={styles.roomAvatars}>
-            {avatars[room.host_id] ? <Image source={{ uri: avatars[room.host_id] }} style={styles.roomAvatar} /> : <View style={[styles.roomAvatar, styles.avatarFallback]}><Text style={styles.avatarLetter}>{(host?.username || 'C').slice(0, 1).toUpperCase()}</Text></View>}
-            {guest && (avatars[room.guest_id!] ? <Image source={{ uri: avatars[room.guest_id!] }} style={[styles.roomAvatar, styles.guestAvatar]} /> : <View style={[styles.roomAvatar, styles.guestAvatar, styles.avatarFallback]}><Text style={styles.avatarLetter}>{(guest.username || 'C').slice(0, 1).toUpperCase()}</Text></View>)}
+            {avatars[room.host_id] ? <Image source={{ uri: avatars[room.host_id] }} style={styles.roomAvatar} /> : <View style={[styles.roomAvatar, styles.avatarFallback]}><Text allowFontScaling={false} style={styles.avatarLetter}>{(host?.username || 'C').slice(0, 1).toUpperCase()}</Text></View>}
+            {guest && (avatars[room.guest_id!] ? <Image source={{ uri: avatars[room.guest_id!] }} style={[styles.roomAvatar, styles.guestAvatar]} /> : <View style={[styles.roomAvatar, styles.guestAvatar, styles.avatarFallback]}><Text allowFontScaling={false} style={styles.avatarLetter}>{(guest.username || 'C').slice(0, 1).toUpperCase()}</Text></View>)}
           </View>
-          <View style={styles.roomCopy}><Text style={styles.roomName}>@{host?.username || 'Creator'}{guest ? ` vs @${guest.username}` : ''}</Text><Text style={styles.roomVotes}>{room.host_votes} - {room.guest_votes}</Text></View>
-          <Pressable onPress={() => void join('battle')} style={styles.watchButton}><Text style={styles.watchText}>Watch</Text></Pressable>
+          <View style={styles.roomCopy}><Text allowFontScaling={false} style={styles.roomName}>@{host?.username || 'Creator'}{guest ? ` vs @${guest.username}` : ''}</Text><Text allowFontScaling={false} style={styles.roomVotes}>{room.host_votes} - {room.guest_votes}</Text></View>
+          <Pressable onPress={() => void join('battle')} style={styles.watchButton}><Text allowFontScaling={false} style={styles.watchText}>Watch</Text></Pressable>
         </View>;
       })}</View>}
     </ScrollView>
@@ -98,19 +98,19 @@ const styles = StyleSheet.create({
   title: { color: '#fff', fontSize: 24, fontWeight: '800' },
   cards: { flexDirection: 'row', gap: 12 },
   card: { flex: 1, minHeight: 128, padding: 15, borderRadius: 16, backgroundColor: '#1b1b1f', borderWidth: 1, borderColor: 'rgba(172,95,255,0.22)', justifyContent: 'center', gap: 8, shadowColor: '#8e56ff', shadowOpacity: 0.18, shadowRadius: 14, elevation: 8 },
-  battle: { backgroundColor: '#b1265d', borderColor: '#ff4b86', shadowColor: '#fe2c55', shadowOpacity: 0.6, shadowRadius: 18, elevation: 12 },
+  battle: { backgroundColor: '#b1265d', borderColor: '#ff4b86', shadowColor: '#FB2C5F', shadowOpacity: 0.6, shadowRadius: 18, elevation: 12 },
   cardTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
   cardSubtitle: { color: '#c4bfca', fontSize: 12 },
-  groupCard: { flexDirection: 'row', alignItems: 'center', marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#17171b', gap: 12 },
+  groupCard: { flexDirection: 'row', alignItems: 'center', marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#0D0D0F', gap: 12 },
   groupIcon: { width: 44, height: 44, borderRadius: 13, backgroundColor: '#30253e', alignItems: 'center', justifyContent: 'center' },
   groupCopy: { flex: 1, gap: 4 },
   sectionTitle: { color: '#a9a4b3', fontSize: 12, fontWeight: '700', letterSpacing: 0.7, marginTop: 30, marginBottom: 8 },
   emptyLive: { minHeight: 104, alignItems: 'center', justifyContent: 'center', gap: 8 },
   emptyText: { color: '#aaa6b4', fontSize: 13 },
   roomList: { gap: 8 },
-  roomRow: { minHeight: 68, borderRadius: 14, backgroundColor: '#17171b', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10 },
+  roomRow: { minHeight: 68, borderRadius: 14, backgroundColor: '#0D0D0F', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10 },
   roomAvatars: { width: 62, height: 44, flexDirection: 'row', alignItems: 'center' },
-  roomAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#292929', borderWidth: 2, borderColor: '#17171b' },
+  roomAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#1A1B1E', borderWidth: 2, borderColor: '#0D0D0F' },
   guestAvatar: { marginLeft: -18 },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   avatarLetter: { color: '#fff', fontSize: 16, fontWeight: '900' },
