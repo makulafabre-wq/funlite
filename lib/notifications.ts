@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { supabase } from './supabase';
 import { readCache, writeCache } from './offline';
+import { loadPrefs } from './chat-prefs';
 
 /**
  * Funtok notifications without Firebase. While the app is open or in the
@@ -140,8 +141,10 @@ export function NotificationWatcher() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload) => {
         const m = payload.new as { id: string; sender_id: string; conversation_id: string; text: string | null; image_url?: string | null; audio_url?: string | null; file_url?: string | null; video_share_id?: string | null };
         if (!alive || !allowed || m.sender_id === me) return;
+        const prefs = await loadPrefs(me);
+        if (prefs.muted.includes(m.sender_id) || prefs.blocked.includes(m.sender_id)) return;
         const name = (await nameOf([m.sender_id]))(m.sender_id);
-        const body = m.text?.trim() || (m.image_url ? '📷 Photo' : m.audio_url ? '🎤 Voice message' : m.video_share_id ? '🎬 Shared a video' : m.file_url ? '📎 File' : 'New message');
+        const body = m.text?.replace(/^↪ Status: [^\n]*\n/, 'Replied to your status: ').replace(/^↪ [^\n]*\n/, '').trim() || (m.image_url ? '📷 Photo' : m.audio_url ? '🎤 Voice message' : m.video_share_id ? '🎬 Shared a video' : m.file_url ? '📎 File' : 'New message');
         await show(name, body, { conversation: m.conversation_id }, 'messages');
       })
       .subscribe();
@@ -166,10 +169,15 @@ export function NotificationWatcher() {
         await show('Funtok', `${people.slice(0, 2).join(', ')}${people.length > 2 ? ` and ${people.length - 2} more` : ''} — ${items.length} new followers, likes and comments`, { screen: 'activity' }, 'activity');
       }
     };
+    // Online / last seen for Chat, like the web app.
+    const presence = (online: boolean) => void client.rpc('update_chat_presence', { _online: online, _share: true }).then(() => undefined, () => undefined);
+    presence(AppState.currentState === 'active');
+    const beat = setInterval(() => { if (AppState.currentState === 'active') presence(true); }, 45_000);
+    const presenceSub = AppState.addEventListener('change', (s) => presence(s === 'active'));
     void check();
     const timer = setInterval(() => void check(), 45_000);
     const appSub = AppState.addEventListener('change', (s) => { if (s === 'active') void check(); });
-    return () => { alive = false; clearInterval(timer); appSub.remove(); void client.removeChannel(channel); };
+    return () => { alive = false; clearInterval(timer); clearInterval(beat); presenceSub.remove(); appSub.remove(); void client.removeChannel(channel); };
   }, [me]);
 
   return null;

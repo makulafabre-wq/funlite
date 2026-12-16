@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,227 +10,509 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { useSession } from '../../lib/session';
 import { isOffline, readCache, writeCache } from '../../lib/offline';
 import { setOpenConversation } from '../../lib/notifications';
+import { avatarUrl } from '../../lib/avatar';
+import { toggle, updatePrefs, useChatPrefs } from '../../lib/chat-prefs';
+import { hhmm } from '../../lib/status';
+import { Sheet, type SheetOption } from '../../components/Sheet';
+import { StatusRow } from '../../components/Statuses';
+import { Prompt } from '../../components/Prompt';
 
-const pink = '#FB2C5F';
-type Conversation = { id: string; last_message: string; last_at: string; other_id: string; username: string; display_name: string | null };
-type Message = { pending?: boolean; id: string; sender_id: string; text: string; created_at: string; image_url?: string | null; file_url?: string | null; video_share_id?: string | null; video_row_id?: string | null };
+const PINK = '#FB2C5F';
+const FG = '#F8F8F8';
+const MUTED = '#97989F';
+const ONLINE = '#22C55E';
+const TICK_READ = '#53BDEB';
+
+type Conversation = { id: string; last_message: string; last_at: string; other_id: string; name: string; username: string; avatar: string | null; unread: number; otherReadAt: string | null; otherTypingAt: string | null; onlineUntil: string | null; lastSeenAt: string | null };
+type Message = { pending?: boolean; id: string; sender_id: string; text: string | null; created_at: string; image_url?: string | null; audio_url?: string | null; file_url?: string | null; file_name?: string | null; video_share_id?: string | null; video_row_id?: string | null };
+
+/* ---------- time, in 24-hour clock ---------- */
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+function listTime(iso?: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso); const now = new Date(); const y = new Date(); y.setDate(y.getDate() - 1);
+  if (sameDay(d, now)) return hhmm(d.getTime());
+  if (sameDay(d, y)) return 'Yesterday';
+  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString([], { weekday: 'short' });
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+function dayLabel(iso: string) {
+  const d = new Date(iso); const y = new Date(); y.setDate(y.getDate() - 1);
+  if (sameDay(d, new Date())) return 'Today';
+  if (sameDay(d, y)) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+}
+const isOnline = (c?: Conversation) => !!c?.onlineUntil && new Date(c.onlineUntil).getTime() > Date.now();
+const isTyping = (c?: Conversation) => !!c?.otherTypingAt && Date.now() - new Date(c.otherTypingAt).getTime() < 6000;
+function presenceLine(c?: Conversation) {
+  if (!c) return '';
+  if (isTyping(c)) return 'typing…';
+  if (isOnline(c)) return 'online';
+  if (!c.lastSeenAt) return '';
+  const d = new Date(c.lastSeenAt); const y = new Date(); y.setDate(y.getDate() - 1);
+  if (sameDay(d, new Date())) return `last seen today at ${hhmm(d.getTime())}`;
+  if (sameDay(d, y)) return `last seen yesterday at ${hhmm(d.getTime())}`;
+  return `last seen ${listTime(c.lastSeenAt)} at ${hhmm(d.getTime())}`;
+}
+function preview(m: Partial<Message> & { text?: string | null }) {
+  const t = (m.text ?? '').replace(/^↪ [^\n]*\n/, '').trim();
+  if (t) return t;
+  if (m.image_url) return '📷 Photo';
+  if (m.audio_url) return '🎤 Voice message';
+  if (m.video_share_id) return '🎬 Funtok video';
+  if (m.file_url) return `📎 ${m.file_name || 'File'}`;
+  return '';
+}
+
+function Avatar({ uri, name, size = 50, online = false }: { uri: string | null; name: string; size?: number; online?: boolean }) {
+  return <View>
+    {uri ? <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#26272B' }} />
+      : <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#2A2B30', alignItems: 'center', justifyContent: 'center' }}><Text allowFontScaling={false} style={{ color: FG, fontWeight: '800', fontSize: size * 0.38 }}>{(name || '?').slice(0, 1).toUpperCase()}</Text></View>}
+    {online && <View style={[styles.onlineDot, { width: size * 0.26, height: size * 0.26, borderRadius: size * 0.13 }]} />}
+  </View>;
+}
+
+const signedCache = new Map<string, string>();
+function useSigned(path?: string | null) {
+  const [url, setUrl] = useState<string | null>(path && /^https?:|^file:/.test(path) ? path : signedCache.get(path ?? '') ?? null);
+  useEffect(() => {
+    if (!path || url || !supabase) return;
+    void supabase.storage.from('chat-media').createSignedUrl(path, 3600).then(({ data }) => { if (data?.signedUrl) { signedCache.set(path, data.signedUrl); setUrl(data.signedUrl); } });
+  }, [path]);
+  return url;
+}
 
 export default function ChatScreen() {
   const { conversation: requested, user: requestedUser, video: requestedVideo, videoRow: requestedVideoRow } = useLocalSearchParams<{ conversation?: string; user?: string; video?: string; videoRow?: string }>();
-  const [userId, setUserId] = useState('');
+  const { userId: me, ready } = useSession();
+  const prefs = useChatPrefs(me ?? '');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<string | null>(requested ?? null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState('');
-  const [profiles, setProfiles] = useState<Record<string, { username: string; display_name: string | null }>>({});
+  const [note, setNote] = useState('');
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [filter, setFilter] = useState('All');
-  const sharedVideoKeys = useRef(new Set<string>());
-  const { userId: sessionUser } = useSession();
+  const [newName, setNewName] = useState('');
+  const [filter, setFilter] = useState<'All' | 'Unread' | 'Favourites' | 'Archived'>('All');
+  const [rowMenu, setRowMenu] = useState<Conversation | null>(null);
+  const [myInfo, setMyInfo] = useState<{ name: string; avatar: string | null }>({ name: '', avatar: null });
   const navigation = useNavigation();
 
-  // An open conversation fills the screen, like WhatsApp: hide the bottom bar.
-  useEffect(() => {
-    navigation.setOptions({ tabBarStyle: selected ? { display: 'none' } : undefined });
-  }, [navigation, selected]);
-
-  // No pop-up for the chat you're reading.
+  useEffect(() => { navigation.setOptions({ tabBarStyle: selected ? { display: 'none' } : undefined }); }, [navigation, selected]);
   useEffect(() => { setOpenConversation(selected); return () => setOpenConversation(null); }, [selected]);
+  useEffect(() => { if (requested) setSelected(requested); }, [requested]);
 
-  // Phone back button closes the open conversation instead of leaving the app.
-  useEffect(() => {
-    if (!selected) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSelected(null); return true; });
-    return () => sub.remove();
-  }, [selected]);
-
-  useEffect(() => {
-    let alive = true;
-    setBusy(true); setError('');
-    const load = async () => {
-      const { data: session } = await supabase?.auth.getSession() ?? { data: { session: null } };
-      const me = session.session?.user.id;
-      if (!me) { if (alive) { setUserId(''); setConversations([]); setSelected(null); setBusy(false); setError('Sign in to use Funtok chat.'); } return; }
-      setUserId(me);
-      // Open with the chats saved on this phone, then refresh from the internet.
-      const saved = await readCache<{ list: Conversation[]; people: typeof profiles }>(`chats:${me}`);
-      if (saved && alive) { setConversations(saved.list); setProfiles(saved.people); setBusy(false); }
-      if (requestedUser && requestedUser !== me) {
-        const { data: id, error: startError } = await supabase!.rpc('start_conversation', { _other: requestedUser });
-        if (!startError && id) setSelected(id as string);
-      }
-      const { data: memberships, error: memberError } = await supabase!.from('conversation_members').select('conversation_id,user_id,unread').eq('user_id', me);
-      if (memberError) throw memberError;
-      const ids = (memberships ?? []).map((m) => m.conversation_id);
-      if (!ids.length) { if (alive) setConversations([]); return; }
-      const [{ data: members }, { data: rawConvos }, { data: people }] = await Promise.all([
-        supabase!.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids),
-        supabase!.from('conversations').select('id,last_message,last_at').in('id', ids),
-        supabase!.from('profiles').select('id,username,display_name'),
-      ]);
-      const peopleById = Object.fromEntries((people ?? []).map((p) => [p.id, p]));
-      const list = (rawConvos ?? []).map((c) => {
-        const other = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id !== me)?.user_id ?? '';
-        return { ...c, other_id: other, username: peopleById[other]?.username ?? 'Funtok friend', display_name: peopleById[other]?.display_name ?? null };
-      }).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? '')) as Conversation[];
-      const keptPeople = Object.fromEntries(list.map((c) => [c.other_id, peopleById[c.other_id]]).filter(([, p]) => p)) as typeof profiles;
-      writeCache(`chats:${me}`, { list, people: keptPeople });
-      if (alive) { setProfiles(peopleById as typeof profiles); setConversations(list); if (requested && ids.includes(requested)) setSelected(requested); }
-    };
-    void load().catch((e) => alive && setError(isOffline(e) ? 'You’re offline. Showing saved chats.' : 'Couldn’t refresh chats.')).finally(() => alive && setBusy(false));
-    return () => { alive = false; };
-  }, [requested, sessionUser]);
-
-  useEffect(() => {
-    if (!selected || !supabase) return;
+  const load = useCallback(async () => {
+    if (!supabase || !me) return;
     const client = supabase;
-    let alive = true;
-    const key = `messages:${selected}`;
-    const outboxKey = `outbox:${selected}`;
-    const load = async () => {
-      const [saved, outbox] = await Promise.all([readCache<Message[]>(key), readCache<Message[]>(outboxKey)]);
-      const queued = outbox ?? [];
-      if (saved && alive) setMessages([...saved, ...queued]);
-      // Send anything typed while offline, in order.
-      const stillQueued: Message[] = [];
-      for (const item of queued) {
-        const { error } = await client.from('messages').insert({ conversation_id: selected, sender_id: item.sender_id, text: item.text });
-        if (error) stillQueued.push(item);
-      }
-      writeCache(outboxKey, stillQueued);
-      const { data, error } = await client.from('messages').select('id,sender_id,text,created_at').eq('conversation_id', selected).order('created_at', { ascending: true }).limit(300);
-      if (error || !alive) return;
-      const rows = (data ?? []) as Message[];
-      writeCache(key, rows.slice(-200));
-      setMessages([...rows, ...stillQueued]);
-    };
-    setMessages([]);
-    void load();
-    const retry = setInterval(() => { void readCache<Message[]>(outboxKey).then((q) => { if (q?.length) void load(); }); }, 10000);
-    const channel = client.channel(`native-chat-${selected}`).on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selected}` }, load).subscribe();
-    void client.rpc('mark_read', { _cid: selected });
-    return () => { alive = false; clearInterval(retry); void client.removeChannel(channel); };
-  }, [selected]);
+    const { data: memberships, error } = await client.from('conversation_members').select('conversation_id').eq('user_id', me);
+    if (error) throw error;
+    const ids = (memberships ?? []).map((m) => m.conversation_id);
+    const { data: meRow } = await client.from('profiles').select('username,display_name,chat_display_name,chat_avatar_url,avatar_url').eq('id', me).maybeSingle();
+    if (meRow) setMyInfo({ name: meRow.chat_display_name || meRow.display_name || meRow.username, avatar: await avatarUrl(client, meRow.chat_avatar_url || meRow.avatar_url).catch(() => null) });
+    if (!ids.length) { setConversations([]); writeCache(`chats2:${me}`, []); return; }
+    const [{ data: members }, { data: convos }] = await Promise.all([
+      client.from('conversation_members').select('conversation_id,user_id,unread,last_read_at,typing_at').in('conversation_id', ids),
+      client.from('conversations').select('id,last_message,last_at').in('id', ids),
+    ]);
+    const otherIds = [...new Set((members ?? []).filter((m) => m.user_id !== me).map((m) => m.user_id))];
+    const { data: people } = otherIds.length ? await client.from('profiles').select('id,username,display_name,chat_display_name,chat_avatar_url,avatar_url,chat_last_seen_at,chat_online_until').in('id', otherIds) : { data: [] };
+    const byId = Object.fromEntries((people ?? []).map((p) => [p.id, p]));
+    const avatars = Object.fromEntries(await Promise.all(otherIds.map(async (id) => [id, await avatarUrl(client, byId[id]?.chat_avatar_url || byId[id]?.avatar_url).catch(() => null)] as const)));
+    const list: Conversation[] = (convos ?? []).map((c) => {
+      const mine = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id === me);
+      const other = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id !== me);
+      const p = other ? byId[other.user_id] : undefined;
+      return { id: c.id, last_message: c.last_message ?? '', last_at: c.last_at ?? '', other_id: other?.user_id ?? '', name: p?.chat_display_name || p?.display_name || p?.username || 'Funtok friend', username: p?.username ?? '', avatar: other ? avatars[other.user_id] ?? null : null, unread: mine?.unread ?? 0, otherReadAt: other?.last_read_at ?? null, otherTypingAt: other?.typing_at ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null };
+    }).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''));
+    setConversations(list);
+    writeCache(`chats2:${me}`, list.map((c) => ({ ...c, avatar: c.avatar && c.avatar.startsWith('http') ? c.avatar : null })));
+  }, [me]);
 
   useEffect(() => {
-    if (!selected || !supabase || !requestedVideo || !userId) return;
-    const key = `${selected}:${requestedVideo}`;
-    if (sharedVideoKeys.current.has(key)) return;
-    sharedVideoKeys.current.add(key);
-    void supabase.from('messages').insert({
-      conversation_id: selected,
-      sender_id: userId,
-      text: '',
-      video_share_id: requestedVideo,
-      video_row_id: requestedVideoRow || null,
-    }).then(({ error }) => {
-      if (error) sharedVideoKeys.current.delete(key);
-      else setError('');
-    });
-  }, [selected, requestedVideo, requestedVideoRow, userId]);
+    if (!ready) return;
+    if (!me) { setBusy(false); return; }
+    let alive = true;
+    void (async () => {
+      const saved = await readCache<Conversation[]>(`chats2:${me}`);
+      if (saved && alive) { setConversations(saved); setBusy(false); }
+      if (requestedUser && requestedUser !== me && supabase) {
+        const { data: id } = await supabase.rpc('start_conversation', { _other: requestedUser });
+        if (id && alive) setSelected(id as string);
+      }
+      try { await load(); if (alive) setNote(''); } catch (e) { if (alive) setNote(isOffline(e) ? 'You’re offline. Showing saved chats.' : 'Couldn’t refresh chats.'); }
+      if (alive) setBusy(false);
+    })();
+    if (!supabase) return;
+    const client = supabase;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => { clearTimeout(t); t = setTimeout(() => void load().catch(() => undefined), 400); };
+    const channel = client.channel(`chat-list-${me}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members' }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, soon)
+      .subscribe();
+    const presence = setInterval(soon, 30_000);
+    return () => { alive = false; clearTimeout(t); clearInterval(presence); void client.removeChannel(channel); };
+  }, [ready, me, requestedUser, load]);
 
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || !selected || !supabase) return;
-    setDraft('');
-    const { error: sendError } = await supabase.from('messages').insert({ conversation_id: selected, sender_id: userId, text });
-    if (!sendError) return;
-    if (!isOffline(sendError)) { setDraft(text); setError('Message not sent. Try again.'); return; }
-    // Offline: keep it with a clock and send it when the internet is back.
-    const queued: Message = { id: `local-${Date.now()}`, sender_id: userId, text, created_at: new Date().toISOString(), pending: true };
-    const outboxKey = `outbox:${selected}`;
-    const outbox = (await readCache<Message[]>(outboxKey)) ?? [];
-    writeCache(outboxKey, [...outbox, queued]);
-    setMessages((old) => [...old, queued]);
-  };
+  // Share a video into a chat (from the feed's share button).
+  const sharedKeys = useRef(new Set<string>());
+  useEffect(() => {
+    if (!selected || !supabase || !requestedVideo || !me) return;
+    const key = `${selected}:${requestedVideo}`;
+    if (sharedKeys.current.has(key)) return;
+    sharedKeys.current.add(key);
+    void supabase.from('messages').insert({ conversation_id: selected, sender_id: me, text: '', video_share_id: requestedVideo, video_row_id: requestedVideoRow || null }).then(({ error }) => { if (error) sharedKeys.current.delete(key); });
+  }, [selected, requestedVideo, requestedVideoRow, me]);
 
   const startChat = async () => {
     if (!supabase) return;
-    const username = draft.trim().replace(/^@/, '');
-    if (!username) { setError('Enter a Funtok username in the box first.'); return; }
-    const { data: person } = await supabase.from('profiles').select('id').eq('username', username).maybeSingle();
-    if (!person) { setError('No user found with that username.'); return; }
-    const { data: id, error: startError } = await supabase.rpc('start_conversation', { _other: person.id });
-    if (startError || !id) { setError(startError?.message ?? 'Could not start chat.'); return; }
-    setDraft(''); setSelected(id as string); setAdding(false); setError('');
+    const username = newName.trim().replace(/^@/, '');
+    if (!username) return;
+    const { data: person } = await supabase.from('profiles').select('id').ilike('username', username).maybeSingle();
+    if (!person) { setNote('No Funtok user with that username.'); return; }
+    const { data: id, error } = await supabase.rpc('start_conversation', { _other: person.id });
+    if (error || !id) { setNote(isOffline(error) ? 'You need internet to start a new chat.' : 'Couldn’t start that chat.'); return; }
+    setNewName(''); setAdding(false); setNote(''); setSelected(id as string); void load().catch(() => undefined);
   };
 
-  const person = conversations.find((c) => c.id === selected);
-  const visibleConversations = conversations.filter((c) => `${c.display_name ?? ''} ${c.username}`.toLowerCase().includes(search.toLowerCase()));
-  return <SafeAreaView style={styles.page} edges={selected ? ['top', 'bottom'] : ['top']}>
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return conversations
+      .filter((c) => !prefs.blocked.includes(c.other_id) || filter === 'Archived')
+      .filter((c) => (filter === 'Archived' ? prefs.archived.includes(c.id) : !prefs.archived.includes(c.id)))
+      .filter((c) => (filter === 'Unread' ? c.unread > 0 : filter === 'Favourites' ? prefs.pinned.includes(c.id) : true))
+      .filter((c) => !q || `${prefs.names[c.other_id] ?? ''} ${c.name} ${c.username} ${c.last_message}`.toLowerCase().includes(q))
+      .sort((a, b) => Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)));
+  }, [conversations, prefs, filter, search]);
+
+  const open = conversations.find((c) => c.id === selected);
+  if (selected && me) return <Thread key={selected} cid={selected} me={me} convo={open} onBack={() => { setSelected(null); void load().catch(() => undefined); }} />;
+
+  const rowOptions = (c: Conversation): SheetOption[] => !me ? [] : [
+    { label: prefs.pinned.includes(c.id) ? 'Unpin chat' : 'Pin chat', icon: 'bookmark', onPress: () => updatePrefs(me, (p) => ({ ...p, pinned: toggle(p.pinned, c.id) })) },
+    { label: prefs.muted.includes(c.other_id) ? 'Unmute notifications' : 'Mute notifications', icon: prefs.muted.includes(c.other_id) ? 'bell' : 'bell-off', onPress: () => updatePrefs(me, (p) => ({ ...p, muted: toggle(p.muted, c.other_id) })) },
+    { label: prefs.archived.includes(c.id) ? 'Unarchive chat' : 'Archive chat', icon: 'archive', onPress: () => updatePrefs(me, (p) => ({ ...p, archived: toggle(p.archived, c.id) })) },
+    { label: c.unread ? 'Mark as read' : 'View contact', icon: c.unread ? 'check-circle' : 'user', onPress: () => (c.unread ? void supabase?.rpc('mark_read', { _cid: c.id }).then(() => load()) : router.push({ pathname: '/profile/[id]', params: { id: c.other_id } })) },
+    { label: 'Clear chat on this phone', icon: 'trash', danger: true, onPress: () => Alert.alert('Clear this chat?', 'Messages are removed from this phone only.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => updatePrefs(me, (p) => ({ ...p, cleared: { ...p.cleared, [c.id]: new Date().toISOString() } })) }]) },
+  ];
+
+  return <SafeAreaView style={styles.page} edges={['top']}>
     <View style={styles.header}>
-      {selected ? <Pressable hitSlop={10} onPress={() => setSelected(null)}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable> : <BrandLogo size="small" />}
-      <View style={styles.sideSwitch}><Pressable hitSlop={8} onPress={() => router.navigate('/')}><Text allowFontScaling={false} style={styles.sideLabel}>FUN</Text></Pressable><Text allowFontScaling={false} style={styles.switchDivider} /><Text allowFontScaling={false} style={styles.selectedSide}>CHAT</Text></View>
+      <BrandLogo size="small" />
+      <View style={styles.sideSwitch}><Pressable hitSlop={8} onPress={() => router.navigate('/')}><Text allowFontScaling={false} style={styles.sideLabel}>FUN</Text></Pressable><View style={styles.switchDivider} /><Text allowFontScaling={false} style={styles.selectedSide}>CHAT</Text></View>
       <View style={styles.headerActions}>
-        {!selected && <Pressable onPress={() => setSearchOpen((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="magnify" size={23} color="#fff" /></Pressable>}
-        {!selected && <Pressable onPress={() => setAdding((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="message-plus-outline" size={22} color="#fff" /></Pressable>}
+        <Pressable onPress={() => setSearchOpen((v) => !v)} style={styles.iconButton}><Feather name="search" size={21} color={FG} /></Pressable>
       </View>
     </View>
-    {busy ? <ActivityIndicator color={pink} style={{ flex: 1 }} /> : error && !userId ? <View style={styles.empty}><Text allowFontScaling={false} style={styles.emptyTitle}>{error}</Text><Pressable onPress={() => router.push('/auth')}><Text allowFontScaling={false} style={styles.cta}>Sign in</Text></Pressable></View> : selected ? <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <FlatList data={messages} keyExtractor={(m) => m.id} contentContainerStyle={styles.messageList} renderItem={({ item }) => <View style={[styles.bubble, item.sender_id === userId ? styles.mine : styles.theirs]}><Text allowFontScaling={false} style={styles.message}>{item.text}</Text>{item.pending && <MaterialCommunityIcons name="clock-outline" size={11} color="rgba(255,255,255,0.7)" style={{ alignSelf: 'flex-end', marginTop: 2 }} />}</View>} />
-      <View style={styles.composer}><TextInput allowFontScaling={false} value={draft} onChangeText={setDraft} placeholder="Message..." placeholderTextColor="#97989F" style={styles.input} onSubmitEditing={() => void send()} /><Pressable style={styles.send} onPress={() => void send()}><Text allowFontScaling={false} style={{ color: '#fff', fontWeight: '800' }}>Send</Text></Pressable></View>
-    </KeyboardAvoidingView> : <View style={{ flex: 1 }}>
-      {searchOpen && <View style={styles.searchWrap}><MaterialCommunityIcons name="magnify" size={18} color="#97989F" /><TextInput allowFontScaling={false} value={search} onChangeText={setSearch} placeholder="Search chats..." placeholderTextColor="#97989F" style={styles.searchInput} /></View>}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusRow}>
-        <Pressable style={styles.statusItem}><View style={styles.statusRing}><Text allowFontScaling={false} style={styles.statusLetter}>{userId ? (profiles[userId]?.username ?? 'Y').slice(0, 1).toUpperCase() : '+'}</Text><Text allowFontScaling={false} style={styles.statusPlus}>+</Text></View><Text allowFontScaling={false} numberOfLines={1} style={styles.statusLabel}>My status +</Text></Pressable>
-        {conversations.slice(0, 8).map((c) => <Pressable key={c.id} style={styles.statusItem} onPress={() => setSelected(c.id)}><View style={[styles.statusRing, styles.statusRingActive]}><Text allowFontScaling={false} style={styles.statusLetter}>{(c.display_name || c.username).slice(0, 1).toUpperCase()}</Text></View><Text allowFontScaling={false} numberOfLines={1} style={styles.statusLabel}>{c.display_name || c.username}</Text></Pressable>)}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{['All', 'Unread', 'Groups', 'Market'].map((value) => <Pressable key={value} onPress={() => setFilter(value)} style={[styles.filterChip, filter === value && styles.filterChipActive]}><Text allowFontScaling={false} style={[styles.filterLabel, filter === value && styles.filterLabelActive]}>{value}</Text></Pressable>)}</ScrollView>
-      {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} value={draft} onChangeText={setDraft} placeholder="Enter username to start a chat" placeholderTextColor="#97989F" autoCapitalize="none" style={styles.input} /><Pressable style={styles.send} onPress={() => void startChat()}><Text allowFontScaling={false} style={{ color: '#fff', fontWeight: '800' }}>Go</Text></Pressable></View>}
-      {!!error && <Text allowFontScaling={false} style={styles.error}>{error}</Text>}
-      <FlatList data={visibleConversations} keyExtractor={(c) => c.id} ListEmptyComponent={<View style={styles.empty}><Text allowFontScaling={false} style={styles.emptyTitle}>No conversations yet</Text><Text allowFontScaling={false} style={styles.subtitle}>Start chatting with a Funtok username above.</Text></View>} renderItem={({ item }) => <Pressable style={styles.conversation} onPress={() => { setSelected(item.id); setError(''); }}><View style={styles.avatar}><Text allowFontScaling={false} style={styles.avatarText}>{(item.display_name || item.username).slice(0, 1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><View style={styles.conversationHeading}><Text allowFontScaling={false} style={styles.name}>{item.display_name || item.username}</Text><Text allowFontScaling={false} style={styles.time}>{item.last_at ? new Date(item.last_at).toLocaleDateString() : ''}</Text></View><Text allowFontScaling={false} numberOfLines={1} style={styles.last}>{item.last_message || `@${item.username}`}</Text></View></Pressable>} />
+    {busy ? <ActivityIndicator color={PINK} style={{ flex: 1 }} /> : !me ? <View style={styles.empty}><Feather name="message-circle" size={38} color={MUTED} /><Text allowFontScaling={false} style={styles.emptyTitle}>Sign in to chat</Text><Text allowFontScaling={false} style={styles.subtitle}>Your Chat Side conversations live here.</Text><Pressable onPress={() => router.push('/auth')} style={styles.cta}><Text allowFontScaling={false} style={styles.ctaText}>Sign in</Text></Pressable></View> : <View style={{ flex: 1 }}>
+      <FlatList
+        data={visible}
+        keyExtractor={(c) => c.id}
+        ListHeaderComponent={<>
+          {searchOpen && <View style={styles.searchWrap}><Feather name="search" size={16} color={MUTED} /><TextInput allowFontScaling={false} autoFocus value={search} onChangeText={setSearch} placeholder="Search chats and messages" placeholderTextColor={MUTED} style={styles.searchInput} /></View>}
+          <StatusRow me={me} myName={myInfo.name} myAvatar={myInfo.avatar} people={conversations.filter((c) => c.other_id && !prefs.blocked.includes(c.other_id)).map((c) => ({ id: c.other_id, name: prefs.names[c.other_id] || c.name, avatar: c.avatar }))} />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>{(['All', 'Unread', 'Favourites', 'Archived'] as const).map((f) => {
+            const count = f === 'Unread' ? conversations.filter((c) => c.unread > 0 && !prefs.archived.includes(c.id)).length : f === 'Archived' ? prefs.archived.length : 0;
+            return <Pressable key={f} onPress={() => setFilter(f)} style={[styles.filterChip, filter === f && styles.filterChipActive]}><Text allowFontScaling={false} style={[styles.filterLabel, filter === f && styles.filterLabelActive]}>{f}{count ? ` ${count}` : ''}</Text></Pressable>;
+          })}</ScrollView>
+          {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} autoFocus value={newName} onChangeText={setNewName} onSubmitEditing={() => void startChat()} placeholder="Funtok username, e.g. @brian" placeholderTextColor={MUTED} autoCapitalize="none" style={styles.newInput} /><Pressable style={styles.goButton} onPress={() => void startChat()}><Feather name="arrow-right" size={20} color="#fff" /></Pressable></View>}
+          {!!note && <Text allowFontScaling={false} style={styles.note}>{note}</Text>}
+        </>}
+        ListEmptyComponent={<View style={styles.emptyList}><Text allowFontScaling={false} style={styles.emptyTitle}>{filter === 'All' ? 'No chats yet' : `No ${filter.toLowerCase()} chats`}</Text>{filter === 'All' && <Text allowFontScaling={false} style={styles.subtitle}>Tap the green button to message someone by username.</Text>}</View>}
+        renderItem={({ item: c }) => {
+          const name = prefs.names[c.other_id] || c.name;
+          const typing = isTyping(c);
+          const cleared = prefs.cleared[c.id] && c.last_at <= prefs.cleared[c.id];
+          return <Pressable style={styles.row} android_ripple={{ color: 'rgba(255,255,255,0.05)' }} onPress={() => setSelected(c.id)} onLongPress={() => setRowMenu(c)}>
+            <Pressable onPress={() => router.push({ pathname: '/profile/[id]', params: { id: c.other_id } })}><Avatar uri={c.avatar} name={name} online={isOnline(c)} /></Pressable>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.rowTop}><Text allowFontScaling={false} numberOfLines={1} style={styles.name}>{name}</Text><Text allowFontScaling={false} style={[styles.time, c.unread > 0 && { color: ONLINE }]}>{listTime(c.last_at)}</Text></View>
+              <View style={styles.rowTop}>
+                <Text allowFontScaling={false} numberOfLines={1} style={[styles.last, typing && { color: ONLINE }]}>{typing ? 'typing…' : cleared ? '' : (c.last_message || '').replace(/^↪ [^\n]*\n/, '') || `@${c.username}`}</Text>
+                <View style={styles.rowIcons}>
+                  {prefs.muted.includes(c.other_id) && <Feather name="bell-off" size={14} color={MUTED} />}
+                  {prefs.pinned.includes(c.id) && <Feather name="bookmark" size={14} color={MUTED} />}
+                  {c.unread > 0 && <View style={styles.unread}><Text allowFontScaling={false} style={styles.unreadText}>{c.unread > 99 ? '99+' : c.unread}</Text></View>}
+                </View>
+              </View>
+            </View>
+          </Pressable>;
+        }}
+      />
+      <Pressable style={styles.fab} onPress={() => setAdding((v) => !v)}><Feather name={adding ? 'x' : 'message-square'} size={24} color="#fff" /></Pressable>
     </View>}
+    <Sheet visible={!!rowMenu} title={rowMenu ? prefs.names[rowMenu.other_id] || rowMenu.name : ''} options={rowMenu ? rowOptions(rowMenu) : []} onClose={() => setRowMenu(null)} />
   </SafeAreaView>;
+}
+
+/* ================= One conversation ================= */
+function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: Conversation; onBack: () => void }) {
+  const prefs = useChatPrefs(me);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState('');
+  const [reply, setReply] = useState<Message | null>(null);
+  const [menu, setMenu] = useState<Message | null>(null);
+  const [chatMenu, setChatMenu] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [attach, setAttach] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState('');
+  const [other, setOther] = useState<Conversation | undefined>(convo);
+  const list = useRef<FlatList<Message | { day: string; id: string }>>(null);
+  const typingSent = useRef(0);
+  const otherId = other?.other_id ?? '';
+  const name = (otherId && prefs.names[otherId]) || other?.name || 'Chat';
+  const blocked = prefs.blocked.includes(otherId);
+
+  useEffect(() => { if (convo) setOther((o) => ({ ...(o ?? convo), ...convo })); }, [convo]);
+  useEffect(() => { const s = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; }); return () => s.remove(); }, [onBack]);
+
+  const refreshOther = useCallback(async () => {
+    if (!supabase) return;
+    const { data: members } = await supabase.from('conversation_members').select('user_id,last_read_at,typing_at').eq('conversation_id', cid);
+    const o = (members ?? []).find((m) => m.user_id !== me);
+    if (!o) return;
+    const { data: p } = await supabase.from('profiles').select('username,display_name,chat_display_name,chat_avatar_url,avatar_url,chat_last_seen_at,chat_online_until').eq('id', o.user_id).maybeSingle();
+    const avatar = p ? await avatarUrl(supabase, p.chat_avatar_url || p.avatar_url).catch(() => null) : null;
+    setOther((old) => ({ ...(old ?? { id: cid, last_message: '', last_at: '', unread: 0 } as Conversation), other_id: o.user_id, otherReadAt: o.last_read_at, otherTypingAt: o.typing_at, name: p?.chat_display_name || p?.display_name || p?.username || old?.name || 'Funtok friend', username: p?.username ?? '', avatar: avatar ?? old?.avatar ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null }));
+  }, [cid, me]);
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    const client = supabase;
+    const key = `messages2:${cid}`; const outKey = `outbox:${cid}`;
+    const [saved, outbox] = await Promise.all([readCache<Message[]>(key), readCache<Message[]>(outKey)]);
+    const queued = outbox ?? [];
+    if (saved) setMessages([...saved, ...queued]);
+    const still: Message[] = [];
+    for (const m of queued) { const { error } = await client.from('messages').insert({ conversation_id: cid, sender_id: me, text: m.text }); if (error) still.push(m); }
+    writeCache(outKey, still);
+    const { data, error } = await client.from('messages').select('*').eq('conversation_id', cid).order('created_at', { ascending: false }).limit(300);
+    if (error) { if (isOffline(error)) setNote('You’re offline. Messages you send will go when you’re back online.'); return; }
+    setNote('');
+    const rows = ((data ?? []) as Message[]).reverse();
+    writeCache(key, rows.slice(-200));
+    setMessages([...rows, ...still]);
+    void client.rpc('mark_read', { _cid: cid });
+  }, [cid, me]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    void load(); void refreshOther();
+    const ch = client.channel(`thread-${cid}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${cid}` }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversation_members', filter: `conversation_id=eq.${cid}` }, () => void refreshOther())
+      .subscribe();
+    const tick = setInterval(() => { void refreshOther(); void readCache<Message[]>(`outbox:${cid}`).then((q) => { if (q?.length) void load(); }); }, 15_000);
+    return () => { clearInterval(tick); void client.removeChannel(ch); void client.rpc('set_typing', { _cid: cid, _on: false }); };
+  }, [cid, load, refreshOther]);
+
+  const onType = (t: string) => {
+    setDraft(t);
+    if (!supabase || Date.now() - typingSent.current < 3000) return;
+    typingSent.current = Date.now();
+    void supabase.rpc('set_typing', { _cid: cid, _on: t.length > 0 });
+  };
+
+  const send = async () => {
+    const body = draft.trim();
+    if (!body || !supabase) return;
+    const text = reply ? `↪ ${(preview(reply) || 'Attachment').slice(0, 80)}\n${body}` : body;
+    setDraft(''); setReply(null); typingSent.current = 0;
+    void supabase.rpc('set_typing', { _cid: cid, _on: false });
+    const { error } = await supabase.from('messages').insert({ conversation_id: cid, sender_id: me, text });
+    if (!error) return;
+    if (!isOffline(error)) { setDraft(body); setNote('Message not sent. Try again.'); return; }
+    const queued: Message = { id: `local-${Date.now()}`, sender_id: me, text, created_at: new Date().toISOString(), pending: true };
+    const outbox = (await readCache<Message[]>(`outbox:${cid}`)) ?? [];
+    writeCache(`outbox:${cid}`, [...outbox, queued]);
+    setMessages((old) => [...old, queued]);
+  };
+
+  const sendPhoto = async (camera: boolean) => {
+    if (!supabase) return;
+    const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return;
+    const r = camera ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 }) : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    setSending(true);
+    try {
+      const path = `${cid}/${me}/${Date.now()}_${(a.fileName || 'photo.jpg').replace(/[^\w.-]+/g, '_').slice(-60)}`;
+      const buffer = await (await fetch(a.uri)).arrayBuffer();
+      const { error } = await supabase.storage.from('chat-media').upload(path, buffer, { contentType: a.mimeType || 'image/jpeg' });
+      if (error) throw error;
+      signedCache.set(path, a.uri);
+      const caption = draft.trim(); setDraft('');
+      const { error: e2 } = await supabase.from('messages').insert({ conversation_id: cid, sender_id: me, text: caption, image_url: path });
+      if (e2) throw e2;
+    } catch (e) { setNote(isOffline(e) ? 'Photos need internet. Text messages can be sent offline.' : 'Photo not sent. Try again.'); }
+    finally { setSending(false); }
+  };
+
+  const cleared = prefs.cleared[cid];
+  const shown = messages.filter((m) => !prefs.hidden.includes(m.id) && (!cleared || m.created_at > cleared));
+  const rows = useMemo(() => {
+    const out: Array<Message | { day: string; id: string }> = [];
+    let last = '';
+    for (const m of shown) { const d = new Date(m.created_at).toDateString(); if (d !== last) { out.push({ day: dayLabel(m.created_at), id: `day-${d}` }); last = d; } out.push(m); }
+    return out;
+  }, [shown]);
+
+  const status = presenceLine(other);
+  const msgOptions = (m: Message): SheetOption[] => [
+    { label: 'Reply', icon: 'corner-up-left', onPress: () => setReply(m) },
+    ...(preview(m) ? [{ label: 'Copy', icon: 'copy' as const, onPress: () => { void Clipboard.setStringAsync((m.text ?? '').replace(/^↪ [^\n]*\n/, '')); setNote('Copied'); setTimeout(() => setNote(''), 1200); } }] : []),
+    { label: 'Share', icon: 'share-2', onPress: () => void Share.share({ message: preview(m) || 'Funtok message' }) },
+    { label: 'Delete for me', icon: 'trash-2', danger: true, onPress: () => updatePrefs(me, (p) => ({ ...p, hidden: [...p.hidden, m.id].slice(-2000) })) },
+  ];
+  const chatOptions: SheetOption[] = [
+    { label: 'View contact', icon: 'user', onPress: () => otherId && router.push({ pathname: '/profile/[id]', params: { id: otherId } }) },
+    { label: 'Edit contact name', icon: 'edit-2', onPress: () => setRenaming(true) },
+    { label: prefs.muted.includes(otherId) ? 'Unmute notifications' : 'Mute notifications', icon: 'bell-off', onPress: () => updatePrefs(me, (p) => ({ ...p, muted: toggle(p.muted, otherId) })) },
+    { label: 'Clear chat on this phone', icon: 'trash', onPress: () => Alert.alert('Clear this chat?', 'Messages are removed from this phone only.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Clear', style: 'destructive', onPress: () => updatePrefs(me, (p) => ({ ...p, cleared: { ...p.cleared, [cid]: new Date().toISOString() } })) }]) },
+    { label: blocked ? `Unblock ${name}` : `Block ${name}`, icon: 'slash', danger: !blocked, onPress: () => blocked ? updatePrefs(me, (p) => ({ ...p, blocked: toggle(p.blocked, otherId) })) : Alert.alert(`Block ${name}?`, 'You won’t see their messages or get alerts from them.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Block', style: 'destructive', onPress: () => updatePrefs(me, (p) => ({ ...p, blocked: toggle(p.blocked, otherId) })) }]) },
+  ];
+
+  return <SafeAreaView style={styles.thread} edges={['top', 'bottom']}>
+    <View style={styles.threadHeader}>
+      <Pressable onPress={onBack} hitSlop={10}><Feather name="arrow-left" size={24} color={FG} /></Pressable>
+      <Pressable style={styles.threadWho} onPress={() => otherId && router.push({ pathname: '/profile/[id]', params: { id: otherId } })}>
+        <Avatar uri={other?.avatar ?? null} name={name} size={40} />
+        <View style={{ flex: 1, minWidth: 0 }}><Text allowFontScaling={false} numberOfLines={1} style={styles.threadName}>{name}</Text>{!!status && <Text allowFontScaling={false} numberOfLines={1} style={[styles.threadStatus, (status === 'online' || status === 'typing…') && { color: ONLINE }]}>{status}</Text>}</View>
+      </Pressable>
+      <Pressable hitSlop={8} onPress={() => setNote('Calls are coming soon.')} style={styles.iconButton}><Feather name="video" size={21} color={FG} /></Pressable>
+      <Pressable hitSlop={8} onPress={() => setNote('Calls are coming soon.')} style={styles.iconButton}><Feather name="phone" size={20} color={FG} /></Pressable>
+      <Pressable hitSlop={8} onPress={() => setChatMenu(true)} style={styles.iconButton}><Feather name="more-vertical" size={21} color={FG} /></Pressable>
+    </View>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <FlatList
+        ref={list}
+        style={styles.wall}
+        data={rows}
+        keyExtractor={(r) => r.id}
+        contentContainerStyle={styles.messageList}
+        onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+        ListEmptyComponent={<View style={styles.encrypt}><Feather name="lock" size={12} color="#E8C66A" /><Text allowFontScaling={false} style={styles.encryptText}>Say hi to {name} 👋</Text></View>}
+        renderItem={({ item }) => 'day' in item ? <View style={styles.dayPill}><Text allowFontScaling={false} style={styles.dayText}>{item.day}</Text></View>
+          : <Bubble m={item} mine={item.sender_id === me} read={!!other?.otherReadAt && other.otherReadAt >= item.created_at} onLongPress={() => setMenu(item)} />}
+      />
+      {!!note && <Text allowFontScaling={false} style={styles.threadNote}>{note}</Text>}
+      {blocked ? <Pressable style={styles.blocked} onPress={() => updatePrefs(me, (p) => ({ ...p, blocked: toggle(p.blocked, otherId) }))}><Text allowFontScaling={false} style={styles.blockedText}>You blocked {name}. Tap to unblock.</Text></Pressable> : <>
+        {reply && <View style={styles.replyBar}><View style={styles.replyLine} /><View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.replyWho}>{reply.sender_id === me ? 'You' : name}</Text><Text allowFontScaling={false} numberOfLines={1} style={styles.replyText}>{preview(reply) || 'Attachment'}</Text></View><Pressable onPress={() => setReply(null)} hitSlop={10}><Feather name="x" size={18} color={MUTED} /></Pressable></View>}
+        <View style={styles.composer}>
+          <View style={styles.inputWrap}>
+            <TextInput allowFontScaling={false} value={draft} onChangeText={onType} placeholder="Message" placeholderTextColor={MUTED} multiline style={styles.input} />
+            <Pressable hitSlop={8} onPress={() => setAttach(true)}>{sending ? <ActivityIndicator size="small" color={PINK} /> : <Feather name="paperclip" size={20} color={MUTED} />}</Pressable>
+            {!draft && <Pressable hitSlop={8} onPress={() => void sendPhoto(true)}><Feather name="camera" size={20} color={MUTED} /></Pressable>}
+          </View>
+          <Pressable style={[styles.sendButton, !draft.trim() && { opacity: 0.6 }]} onPress={() => void send()}><Feather name="send" size={20} color="#fff" /></Pressable>
+        </View>
+      </>}
+    </KeyboardAvoidingView>
+    <Sheet visible={!!menu} options={menu ? msgOptions(menu) : []} onClose={() => setMenu(null)} />
+    <Sheet visible={chatMenu} title={name} options={chatOptions} onClose={() => setChatMenu(false)} />
+    <Prompt visible={renaming} title="Contact name" initial={prefs.names[otherId] ?? ''} placeholder={other?.name} onClose={() => setRenaming(false)} onSubmit={(t) => updatePrefs(me, (p) => { const names = { ...p.names }; if (t) names[otherId] = t; else delete names[otherId]; return { ...p, names }; })} />
+    <Sheet visible={attach} title="Send" options={[{ label: 'Camera', icon: 'camera', onPress: () => void sendPhoto(true) }, { label: 'Photo from gallery', icon: 'image', onPress: () => void sendPhoto(false) }]} onClose={() => setAttach(false)} />
+  </SafeAreaView>;
+}
+
+function Bubble({ m, mine, read, onLongPress }: { m: Message; mine: boolean; read: boolean; onLongPress: () => void }) {
+  const img = useSigned(m.image_url);
+  const file = useSigned(m.file_url);
+  const raw = m.text ?? '';
+  const quoted = /^↪ ([^\n]*)\n/.exec(raw);
+  const body = quoted ? raw.slice(quoted[0].length) : raw;
+  const isStatusReply = quoted?.[1].startsWith('Status: ');
+  return <Pressable onLongPress={onLongPress} delayLongPress={280} style={[styles.bubble, mine ? styles.mine : styles.theirs, !!m.image_url && { padding: 4 }]}>
+    {quoted && <View style={styles.quote}><Text allowFontScaling={false} style={styles.quoteWho}>{isStatusReply ? 'Status' : 'Reply'}</Text><Text allowFontScaling={false} numberOfLines={2} style={styles.quoteText}>{isStatusReply ? quoted[1].slice(8) : quoted[1]}</Text></View>}
+    {!!m.image_url && (img ? <Pressable onPress={() => void Linking.openURL(img).catch(() => undefined)} onLongPress={onLongPress}><Image source={{ uri: img }} style={styles.photo} /></Pressable> : <View style={[styles.photo, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={MUTED} /></View>)}
+    {!!m.audio_url && <View style={styles.attachment}><Feather name="mic" size={16} color={FG} /><Text allowFontScaling={false} style={styles.message}>Voice message</Text></View>}
+    {!!m.file_url && <Pressable style={styles.attachment} onPress={() => file && void Linking.openURL(file)}><Feather name="file" size={16} color={FG} /><Text allowFontScaling={false} numberOfLines={1} style={styles.message}>{m.file_name || 'File'}</Text></Pressable>}
+    {!!m.video_share_id && <Pressable style={styles.attachment} onPress={() => router.navigate('/')}><Feather name="film" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.message}>Funtok video</Text></Pressable>}
+    <View style={[styles.bubbleFoot, !!m.image_url && !body && styles.photoFoot]}>
+      {!!body && <Text allowFontScaling={false} style={[styles.message, { flexShrink: 1 }]}>{body}</Text>}
+      <View style={styles.meta}>
+        <Text allowFontScaling={false} style={styles.metaTime}>{hhmm(new Date(m.created_at).getTime())}</Text>
+        {mine && (m.pending ? <Feather name="clock" size={11} color="rgba(255,255,255,0.7)" /> : <Text allowFontScaling={false} style={[styles.ticks, read && { color: TICK_READ }]}>{read ? '✓✓' : '✓'}</Text>)}
+      </View>
+    </View>
+  </Pressable>;
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000' },
-  header: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.1)' },
-  back: { color: '#fff', fontSize: 35, width: 25 },
-  title: { color: '#fff', fontWeight: '800', fontSize: 18 },
-  subtitle: { color: '#97989F', fontSize: 12, marginTop: 3 },
+  header: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
   sideSwitch: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  sideLabel: { color: '#97989F', fontSize: 13, fontWeight: '700' },
-  selectedSide: { color: '#fff', fontSize: 13, fontWeight: '800', paddingVertical: 5, borderBottomWidth: 2, borderBottomColor: pink },
+  sideLabel: { color: MUTED, fontSize: 13, fontWeight: '700' },
+  selectedSide: { color: FG, fontSize: 13, fontWeight: '800', paddingVertical: 5, borderBottomWidth: 2, borderBottomColor: PINK },
   switchDivider: { width: 1, height: 16, backgroundColor: 'rgba(255,255,255,0.14)' },
   headerActions: { flexDirection: 'row', gap: 2 },
-  iconButton: { width: 34, height: 36, alignItems: 'center', justifyContent: 'center' },
-  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
-  emptyTitle: { color: '#fff', fontWeight: '800', fontSize: 18, textAlign: 'center', marginBottom: 8 },
-  cta: { color: pink, marginTop: 15, fontWeight: '800' },
-  searchWrap: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#1A1B1E', borderRadius: 22, marginHorizontal: 14, marginTop: 10, paddingHorizontal: 12 },
-  searchInput: { flex: 1, color: '#fff', paddingVertical: 8 },
-  statusRow: { gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
-  statusItem: { width: 62, alignItems: 'center', gap: 5 },
-  statusRing: { width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(255,255,255,0.10)', borderWidth: 1, borderColor: '#454545', alignItems: 'center', justifyContent: 'center' },
-  statusRingActive: { borderWidth: 2, borderColor: pink },
-  statusLetter: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  statusPlus: { position: 'absolute', right: -2, bottom: -1, color: '#fff', backgroundColor: pink, width: 20, height: 20, borderRadius: 10, textAlign: 'center', lineHeight: 20, fontSize: 15, overflow: 'hidden' },
-  statusLabel: { color: '#97989F', fontSize: 10, maxWidth: 60 },
-  filterRow: { gap: 8, paddingHorizontal: 14, paddingBottom: 10 },
+  iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, gap: 8 },
+  emptyList: { alignItems: 'center', padding: 40, gap: 6 },
+  emptyTitle: { color: FG, fontWeight: '800', fontSize: 17, textAlign: 'center' },
+  subtitle: { color: MUTED, fontSize: 13, textAlign: 'center' },
+  cta: { marginTop: 12, backgroundColor: PINK, borderRadius: 12, paddingHorizontal: 30, paddingVertical: 12 },
+  ctaText: { color: '#fff', fontWeight: '800' },
+  searchWrap: { height: 42, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#1A1B1E', borderRadius: 22, marginHorizontal: 14, marginTop: 4, paddingHorizontal: 14 },
+  searchInput: { flex: 1, color: FG, paddingVertical: 8, fontSize: 14 },
+  filterRow: { gap: 8, paddingHorizontal: 14, paddingBottom: 8 },
   filterChip: { height: 34, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.07)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 15, justifyContent: 'center' },
   filterChipActive: { backgroundColor: 'rgba(251,44,95,0.16)', borderColor: 'rgba(251,44,95,0.24)' },
-  filterLabel: { color: '#97989F', fontSize: 12, fontWeight: '600' },
-  filterLabelActive: { color: pink },
-  newChat: { flexDirection: 'row', gap: 8, padding: 12 },
-  input: { flex: 1, color: '#fff', backgroundColor: '#1A1B1E', borderRadius: 24, paddingHorizontal: 16, paddingVertical: 10 },
-  send: { backgroundColor: pink, paddingHorizontal: 16, borderRadius: 22, justifyContent: 'center' },
-  error: { color: '#ff9bac', paddingHorizontal: 16 },
-  conversation: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 10, gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(255,255,255,0.08)' },
-  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#323232', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },
-  avatarText: { color: '#fff', fontSize: 19, fontWeight: '800' },
-  conversationHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  name: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  last: { color: '#97989F', marginTop: 4, fontSize: 13 },
-  time: { color: '#97989F', fontSize: 11 },
-  messageList: { padding: 14, gap: 10 },
-  bubble: { maxWidth: '80%', borderRadius: 18, padding: 11 },
-  mine: { alignSelf: 'flex-end', backgroundColor: '#612b58', borderWidth: 1, borderColor: 'rgba(251,44,95,0.34)' },
-  theirs: { alignSelf: 'flex-start', backgroundColor: '#1A1B1E' },
-  message: { color: '#fff', fontSize: 15 },
-  composer: { flexDirection: 'row', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' },
+  filterLabel: { color: MUTED, fontSize: 13, fontWeight: '600' },
+  filterLabelActive: { color: PINK },
+  newChat: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
+  newInput: { flex: 1, color: FG, backgroundColor: '#1A1B1E', borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10 },
+  goButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center' },
+  note: { color: MUTED, fontSize: 12, textAlign: 'center', paddingVertical: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 15, paddingVertical: 10 },
+  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rowIcons: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { flex: 1, color: FG, fontWeight: '700', fontSize: 16 },
+  last: { flex: 1, color: MUTED, marginTop: 3, fontSize: 14 },
+  time: { color: MUTED, fontSize: 12 },
+  unread: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: ONLINE, alignItems: 'center', justifyContent: 'center', marginTop: 3 },
+  unreadText: { color: '#000', fontSize: 11, fontWeight: '800' },
+  onlineDot: { position: 'absolute', right: 0, bottom: 0, backgroundColor: ONLINE, borderWidth: 2, borderColor: '#000' },
+  fab: { position: 'absolute', right: 18, bottom: 18, width: 56, height: 56, borderRadius: 18, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center', elevation: 6 },
+  thread: { flex: 1, backgroundColor: '#0B0B0D' },
+  threadHeader: { height: 58, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: '#121316', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#26272B' },
+  threadWho: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0, marginLeft: 4 },
+  threadName: { color: FG, fontWeight: '800', fontSize: 16 },
+  threadStatus: { color: MUTED, fontSize: 12, marginTop: 1 },
+  wall: { flex: 1, backgroundColor: '#0B0B0D' },
+  messageList: { paddingHorizontal: 10, paddingVertical: 12, gap: 4 },
+  dayPill: { alignSelf: 'center', backgroundColor: '#1C1D21', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginVertical: 8 },
+  dayText: { color: MUTED, fontSize: 12, fontWeight: '600' },
+  encrypt: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#1C1A12', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, marginTop: 20 },
+  encryptText: { color: '#E8C66A', fontSize: 12 },
+  bubble: { maxWidth: '82%', borderRadius: 12, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 5, marginVertical: 1 },
+  mine: { alignSelf: 'flex-end', backgroundColor: '#5A2346', borderTopRightRadius: 3 },
+  theirs: { alignSelf: 'flex-start', backgroundColor: '#1E1F23', borderTopLeftRadius: 3 },
+  message: { color: FG, fontSize: 15, lineHeight: 20 },
+  bubbleFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 8 },
+  photoFoot: { position: 'absolute', right: 10, bottom: 8 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 'auto' },
+  metaTime: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
+  ticks: { color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '800', letterSpacing: -2 },
+  quote: { backgroundColor: 'rgba(0,0,0,0.22)', borderLeftWidth: 3, borderLeftColor: PINK, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 5 },
+  quoteWho: { color: PINK, fontSize: 12, fontWeight: '800' },
+  quoteText: { color: 'rgba(255,255,255,0.75)', fontSize: 13 },
+  photo: { width: 230, height: 270, borderRadius: 9, backgroundColor: '#26272B' },
+  attachment: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  threadNote: { color: MUTED, fontSize: 12, textAlign: 'center', paddingVertical: 4 },
+  blocked: { padding: 16, alignItems: 'center', backgroundColor: '#121316' },
+  blockedText: { color: MUTED, fontSize: 14 },
+  replyBar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: -2, padding: 10, backgroundColor: '#1A1B1E', borderTopLeftRadius: 14, borderTopRightRadius: 14 },
+  replyLine: { width: 3, alignSelf: 'stretch', backgroundColor: PINK, borderRadius: 2 },
+  replyWho: { color: PINK, fontSize: 12, fontWeight: '800' },
+  replyText: { color: MUTED, fontSize: 13 },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 8, paddingVertical: 8 },
+  inputWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#1A1B1E', borderRadius: 24, paddingLeft: 16, paddingRight: 14, minHeight: 48 },
+  input: { flex: 1, color: FG, fontSize: 15, maxHeight: 120, paddingVertical: 10 },
+  sendButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center' },
 });
