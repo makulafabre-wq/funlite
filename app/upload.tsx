@@ -64,7 +64,7 @@ export default function UploadScreen() {
         hashtags,
       });
       if (error) throw error;
-      Alert.alert('Posted!', 'Your video is on the Fun Side. It may take a moment to process.'); router.replace('/');
+      Alert.alert('Posted!', 'Your video is on the Fun Side. It may take a moment to process.'); if (router.canGoBack()) router.back(); else router.replace('/');
     } catch (error) { Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.'); }
     finally { setBusy(false); }
   };

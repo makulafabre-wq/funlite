@@ -1,12 +1,14 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avatarUrl } from '../lib/avatar';
 
 const PINK = '#FB2C5F';
 
-export function FireHub() {
+export function FireHub({ userId }: { userId?: string }) {
+  const [joining, setJoining] = useState<'battle' | 'random' | 'watch' | null>(null);
   const [rooms, setRooms] = useState<Array<{ id: string; host_id: string; guest_id: string | null; host_votes: number; guest_votes: number }>>([]);
   const [profiles, setProfiles] = useState<Record<string, { username: string; avatar_url: string | null }>>({});
   const [avatars, setAvatars] = useState<Record<string, string>>({});
@@ -18,7 +20,7 @@ export function FireHub() {
     let alive = true;
     const load = async () => {
       setLoading(true);
-      const { data } = await client.from('live_rooms').select('id,host_id,guest_id,host_votes,guest_votes').eq('status', 'live').eq('mode', 'battle').order('started_at', { ascending: false }).limit(20);
+      const { data } = await client.from('live_rooms').select('id,host_id,guest_id,host_votes,guest_votes').eq('status', 'live').eq('mode', 'battle').gt('started_at', new Date(Date.now() - 180_000).toISOString()).order('started_at', { ascending: false }).limit(20);
       const nextRooms = (data ?? []) as typeof rooms;
       if (!alive) return;
       setRooms(nextRooms);
@@ -33,17 +35,37 @@ export function FireHub() {
       setLoading(false);
     };
     void load();
+    const timer = setInterval(() => void load(), 8000);
     const channel = client.channel('native-fire-rooms').on('postgres_changes', { event: '*', schema: 'public', table: 'live_rooms' }, () => void load()).subscribe();
-    return () => { alive = false; void client.removeChannel(channel); };
+    return () => { alive = false; clearInterval(timer); void client.removeChannel(channel); };
   }, []);
 
   const join = async (mode: 'battle' | 'random') => {
-    if (!supabase) { Alert.alert('Backend not configured', 'Add the Supabase URL and public key first.'); return; }
-    const { data: session } = await supabase.auth.getSession();
-    if (!session.session) { Alert.alert('Sign in required', 'Sign in to join Fire Live.'); return; }
-    const { data, error } = await supabase.rpc('join_live', { _mode: mode });
-    if (error) Alert.alert('Could not join Fire', error.message);
-    else if (data) Alert.alert('Fire room joined', 'You are matched. Live video requires a device build with camera permission.');
+    if (!supabase) return;
+    if (!userId) { router.push('/auth'); return; }
+    if (joining) return;
+    setJoining(mode);
+    try {
+      const { data, error } = await supabase.rpc('join_live', { _mode: mode });
+      if (error || !data) throw error ?? new Error('no room');
+      router.push({ pathname: '/fire/[id]', params: { id: String(data), viewer: '0' } });
+    } catch {
+      Alert.alert('Couldn’t start live', 'Check your internet and try again.');
+    } finally { setJoining(null); }
+  };
+
+  const watch = async (roomId: string) => {
+    if (!supabase) return;
+    if (!userId) { router.push('/auth'); return; }
+    if (joining) return;
+    setJoining('watch');
+    try {
+      const { error } = await supabase.rpc('watch_fire', { _room: roomId });
+      if (error) throw error;
+      router.push({ pathname: '/fire/[id]', params: { id: roomId, viewer: '1' } });
+    } catch {
+      Alert.alert('Battle unavailable', 'This battle has ended or is full. Try another one.');
+    } finally { setJoining(null); }
   };
 
   return (
@@ -53,22 +75,22 @@ export function FireHub() {
         <Text allowFontScaling={false} style={styles.title}>Fire Live</Text>
       </View>
       <View style={styles.cards}>
-        <Pressable onPress={() => void join('battle')} style={[styles.card, styles.battle]}>
+        <Pressable disabled={!!joining} onPress={() => void join('battle')} style={[styles.card, styles.battle, !!joining && styles.dim]}>
           <MaterialCommunityIcons name="sword-cross" size={25} color="#fff" />
           <Text allowFontScaling={false} style={styles.cardTitle}>1v1 Battle</Text>
-          <Text allowFontScaling={false} style={styles.cardSubtitle}>3-minute battle</Text>
+          {joining === 'battle' ? <ActivityIndicator color="#fff" style={{ alignSelf: 'flex-start' }} /> : <Text allowFontScaling={false} style={styles.cardSubtitle}>3-minute battle</Text>}
         </Pressable>
-        <Pressable onPress={() => void join('random')} style={styles.card}>
+        <Pressable disabled={!!joining} onPress={() => void join('random')} style={[styles.card, !!joining && styles.dim]}>
           <MaterialCommunityIcons name="shuffle-variant" size={25} color={PINK} />
           <Text allowFontScaling={false} style={styles.cardTitle}>Random Live</Text>
-          <Text allowFontScaling={false} style={styles.cardSubtitle}>Meet someone new</Text>
+          {joining === 'random' ? <ActivityIndicator color={PINK} style={{ alignSelf: 'flex-start' }} /> : <Text allowFontScaling={false} style={styles.cardSubtitle}>Meet someone new</Text>}
         </Pressable>
       </View>
       <View style={styles.groupCard}>
         <View style={styles.groupIcon}><MaterialCommunityIcons name="account-group-outline" size={25} color="#c7a2ff" /></View>
         <View style={styles.groupCopy}>
           <Text allowFontScaling={false} style={styles.cardTitle}>Group Live</Text>
-          <Text allowFontScaling={false} style={styles.cardSubtitle}>Join creators and friends</Text>
+          <Text allowFontScaling={false} style={styles.cardSubtitle}>Coming soon in the app</Text>
         </View>
         <MaterialCommunityIcons name="chevron-right" size={24} color="#97989F" />
       </View>
@@ -85,7 +107,7 @@ export function FireHub() {
             {guest && (avatars[room.guest_id!] ? <Image source={{ uri: avatars[room.guest_id!] }} style={[styles.roomAvatar, styles.guestAvatar]} /> : <View style={[styles.roomAvatar, styles.guestAvatar, styles.avatarFallback]}><Text allowFontScaling={false} style={styles.avatarLetter}>{(guest.username || 'C').slice(0, 1).toUpperCase()}</Text></View>)}
           </View>
           <View style={styles.roomCopy}><Text allowFontScaling={false} style={styles.roomName}>@{host?.username || 'Creator'}{guest ? ` vs @${guest.username}` : ''}</Text><Text allowFontScaling={false} style={styles.roomVotes}>{room.host_votes} - {room.guest_votes}</Text></View>
-          <Pressable onPress={() => void join('battle')} style={styles.watchButton}><Text allowFontScaling={false} style={styles.watchText}>Watch</Text></Pressable>
+          <Pressable disabled={!!joining} onPress={() => void watch(room.id)} style={styles.watchButton}><Text allowFontScaling={false} style={styles.watchText}>Watch</Text></Pressable>
         </View>;
       })}</View>}
     </ScrollView>
@@ -118,5 +140,6 @@ const styles = StyleSheet.create({
   roomName: { color: '#fff', fontSize: 13, fontWeight: '800' },
   roomVotes: { color: PINK, fontSize: 12, marginTop: 4, fontWeight: '800' },
   watchButton: { borderRadius: 16, backgroundColor: PINK, paddingHorizontal: 12, paddingVertical: 8 },
+  dim: { opacity: 0.6 },
   watchText: { color: '#fff', fontSize: 12, fontWeight: '900' },
 });

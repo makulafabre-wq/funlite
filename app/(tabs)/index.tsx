@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextProps } from 'react-native';
+import { ActivityIndicator, Animated, Easing, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View, type TextProps } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { supabase } from '../lib/supabase';
-import { avatarUrl } from '../lib/avatar';
-import { fetchFeed, videoUrl, type FeedTab, type FeedVideo } from '../lib/feed';
-import { BrandLogo } from '../components/BrandLogo';
-import { BottomNav, BOTTOM_NAV_HEIGHT } from '../components/BottomNav';
-import { FireHub } from '../components/FireHub';
+import { supabase } from '../../lib/supabase';
+import { avatarUrl } from '../../lib/avatar';
+import { fetchFeed, videoUrl, type FeedTab, type FeedVideo } from '../../lib/feed';
+import { BrandLogo } from '../../components/BrandLogo';
+import { useSession } from '../../lib/session';
+import { isOffline, offlineVideos, readCache, rememberWatched, writeCache } from '../../lib/offline';
+import { FireHub } from '../../components/FireHub';
 
 // Funtok web design tokens (src/styles.css)
 const C = {
@@ -72,7 +74,7 @@ function VideoCard({ item, active, height, userId, muted, onToggleMute }: { item
   const [comment, setComment] = useState('');
   const [following, setFollowing] = useState(false);
   const [firstFrame, setFirstFrame] = useState(false);
-  const player = useVideoPlayer(videoUrl(item.bunny_video_id), (p) => { p.loop = true; if (active) p.play(); });
+  const player = useVideoPlayer({ uri: videoUrl(item.bunny_video_id), useCaching: true }, (p) => { p.loop = true; if (active) p.play(); });
   useEffect(() => { if (active) player.play(); else player.pause(); }, [active, player]);
   useEffect(() => { player.muted = muted; }, [muted, player]);
   useEffect(() => {
@@ -158,7 +160,7 @@ function VideoCard({ item, active, height, userId, muted, onToggleMute }: { item
         <Feather name="share-2" size={26} color={C.fg} />
         <T style={styles.actionLabel}>{formatCount(item.shares_count)}</T>
       </Pressable>
-      <Pressable onPress={() => router.push({ pathname: '/chat', params: { video: item.bunny_video_id, videoRow: item.id } })} style={styles.action} accessibilityLabel="Send to chat">
+      <Pressable onPress={() => router.navigate({ pathname: '/chat', params: { video: item.bunny_video_id, videoRow: item.id } })} style={styles.action} accessibilityLabel="Send to chat">
         <Feather name="send" size={26} color={C.fg} />
         <T style={styles.actionLabel}>Chat</T>
       </Pressable>
@@ -187,9 +189,11 @@ function VideoCard({ item, active, height, userId, muted, onToggleMute }: { item
 }
 
 export default function FeedScreen() {
-  const { height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const feedPageHeight = height - insets.bottom - insets.top - BOTTOM_NAV_HEIGHT;
+  // Each video fills exactly the space between the top of the screen and the bottom bar,
+  // measured on the phone itself, so pages never drift or show half a video.
+  const [feedPageHeight, setFeedPageHeight] = useState(0);
+  const focused = useIsFocused();
+  const { userId: sessionUser } = useSession();
   const [tab, setTab] = useState<FeedTab>('foryou');
   const [videos, setVideos] = useState<FeedVideo[]>([]);
   const [userId, setUserId] = useState<string>();
@@ -199,40 +203,65 @@ export default function FeedScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [muted, setMuted] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const activeRef = useRef(0);
+  activeRef.current = active;
   const load = useCallback(async () => {
-    setLoading(true); setError('');
+    setError('');
+    if (tab === 'fire') { setLoading(false); return; }
+    const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
+    const uid = data.session?.user.id;
+    setUserId(uid);
+    const cacheKey = `feed:${tab}:${uid ?? 'guest'}`;
+    // Show the last list straight away, then swap in fresh videos.
+    const saved = await readCache<FeedVideo[]>(cacheKey);
+    if (saved?.length) { setVideos(saved); setLoading(false); } else setLoading(true);
     try {
-      const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
-      setUserId(data.session?.user.id);
-      setVideos(await fetchFeed(tab, data.session?.user.id));
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load videos.'); }
-    finally { setLoading(false); }
-  }, [tab]);
+      const fresh = await fetchFeed(tab, uid);
+      setOffline(false);
+      writeCache(cacheKey, fresh.slice(0, 20));
+      setVideos((current) => {
+        // Don't yank the video you're watching: if you've scrolled, add new ones after.
+        if (activeRef.current > 0 && current.length) return [...current, ...fresh.filter((item) => !current.some((c) => c.id === item.id))];
+        return fresh;
+      });
+    } catch (e) {
+      if (isOffline(e)) {
+        // No internet: show only the last 10 videos you watched (they play from the phone).
+        const kept = await offlineVideos();
+        setOffline(true);
+        if (kept.length) { setVideos(kept); setActive(0); }
+        else if (!saved?.length) setError('You’re offline. Videos you watch will be saved here for next time.');
+      } else if (!saved?.length) setError('Couldn’t load videos. Pull down to try again.');
+    } finally { setLoading(false); }
+  }, [tab, sessionUser]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!supabase || !videos[active]) return;
-    void supabase.rpc('record_view', { _video_id: videos[active].id, _watch_duration: 1, _watched_percent: 0 });
-  }, [active, videos]);
+    void rememberWatched(videos[active]);
+    if (!offline) void supabase.rpc('record_view', { _video_id: videos[active].id, _watch_duration: 1, _watched_percent: 0 });
+  }, [active, videos, offline]);
   const shown = videos.filter((item) => !search.trim() || `${item.caption} ${item.profiles?.username ?? ''}`.toLowerCase().includes(search.toLowerCase()));
 
-  return <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-    <View style={{ flex: 1 }}>
-      {tab === 'fire' ? <View style={{ flex: 1, paddingTop: 92 }}><FireHub /></View>
-        : loading ? <View style={styles.center}><ActivityIndicator color={C.primary} /></View>
-        : error ? <View style={styles.center}><T style={styles.emptyTitle}>Couldn’t load videos</T><T style={styles.helper}>{error}</T><Pressable onPress={() => void load()}><T style={styles.retry}>Try again</T></Pressable></View>
+  return <SafeAreaView style={styles.screen} edges={['top']}>
+    <View style={{ flex: 1 }} onLayout={(event) => { const h = Math.round(event.nativeEvent.layout.height); if (h > 0 && h !== feedPageHeight) setFeedPageHeight(h); }}>
+      {tab === 'fire' ? <View style={{ flex: 1, paddingTop: 92 }}><FireHub userId={userId} /></View>
+        : loading || feedPageHeight === 0 ? <View style={styles.center}><ActivityIndicator color={C.primary} /></View>
+        : error ? <View style={styles.center}><T style={styles.emptyTitle}>{offline ? 'No internet' : 'Couldn’t load videos'}</T><T style={styles.helper}>{error}</T><Pressable onPress={() => void load()}><T style={styles.retry}>Try again</T></Pressable></View>
         : shown.length === 0 ? <View style={styles.center}><T style={styles.emptyTitle}>{tab === 'following' && !userId ? 'Sign in to see who you follow' : 'No videos yet'}</T><T style={styles.helper}>Be the first to post on the Fun Side.</T><Pressable style={styles.primaryButton} onPress={() => router.push(userId ? '/upload' : '/auth')}><T style={styles.buttonText}>{userId ? 'Post a video' : 'Sign in'}</T></Pressable></View>
         : <FlatList data={shown} keyExtractor={(item) => item.id} pagingEnabled showsVerticalScrollIndicator={false} windowSize={3} initialNumToRender={2} maxToRenderPerBatch={2}
             getItemLayout={(_, index) => ({ length: feedPageHeight, offset: feedPageHeight * index, index })}
             onMomentumScrollEnd={(event) => setActive(Math.round(event.nativeEvent.contentOffset.y / feedPageHeight))}
-            renderItem={({ item, index }) => <VideoCard item={item} active={index === active} height={feedPageHeight} userId={userId} muted={muted} onToggleMute={() => setMuted((m) => !m)} />}
+            renderItem={({ item, index }) => <VideoCard item={item} active={focused && index === active} height={feedPageHeight} userId={userId} muted={muted} onToggleMute={() => setMuted((m) => !m)} />}
             refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={C.primary} />} />}
 
+      {offline && tab !== 'fire' && videos.length > 0 && <View pointerEvents="none" style={styles.offlinePill}><T style={styles.offlineText}>Offline · your last {videos.length} videos</T></View>}
       <LinearGradient pointerEvents="box-none" colors={['rgba(0,0,0,0.75)', 'rgba(0,0,0,0.35)', 'transparent']} style={styles.feedHeader}>
         <View style={styles.topbar}>
           <BrandLogo size="small" />
           <View style={styles.sideSwitch}>
             <View><T style={styles.selectedSide}>FUN</T><View style={styles.sideUnderline} /></View>
-            <Pressable onPress={() => router.replace('/chat')} hitSlop={8}><T style={styles.sideLabel}>CHAT</T></Pressable>
+            <Pressable onPress={() => router.navigate('/chat')} hitSlop={8}><T style={styles.sideLabel}>CHAT</T></Pressable>
           </View>
           <View style={styles.topActions}>
             <Pressable accessibilityLabel="Search" hitSlop={8} onPress={() => setSearchOpen((open) => !open)}><Feather name="search" size={21} color={C.fg} /></Pressable>
@@ -252,7 +281,6 @@ export default function FeedScreen() {
         </ScrollView>
       </LinearGradient>
     </View>
-    <BottomNav active="fun" userId={userId} />
   </SafeAreaView>;
 }
 
@@ -308,4 +336,6 @@ const styles = StyleSheet.create({
   commentSend: { backgroundColor: C.primary, borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center' },
   commentSendText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   commentsDisabled: { color: C.mutedFg, textAlign: 'center', paddingVertical: 12, fontSize: 14 },
+  offlinePill: { position: 'absolute', top: 96, alignSelf: 'center', zIndex: 5, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
+  offlineText: { color: '#F8F8F8', fontSize: 12, fontWeight: '600' },
 });

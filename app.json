@@ -2,7 +2,10 @@
   "expo": {
     "name": "Funtok",
     "slug": "funlite",
-    "scheme": ["funtok", "com.funtok.app"],
+    "scheme": [
+      "funtok",
+      "com.funtok.app"
+    ],
     "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -33,7 +36,20 @@
           "supportsPictureInPicture": false
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow Funtok to use your camera for Fire lives.",
+          "microphonePermission": "Allow Funtok to use your microphone for Fire lives."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FB2C5F"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": false,
@@ -48,7 +64,13 @@
         "backgroundColor": "#0b0d1e"
       },
       "permissions": [
-        "android.permission.INTERNET"
+        "android.permission.INTERNET",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.WAKE_LOCK",
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "androidNavigationBar": {

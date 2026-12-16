@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { supabase } from '../lib/supabase';
-import { BrandLogo } from '../components/BrandLogo';
-import { BottomNav } from '../components/BottomNav';
+import { supabase } from '../../lib/supabase';
+import { BrandLogo } from '../../components/BrandLogo';
+import { useSession } from '../../lib/session';
+import { isOffline, readCache, writeCache } from '../../lib/offline';
+import { setOpenConversation } from '../../lib/notifications';
 
 const pink = '#FB2C5F';
 type Conversation = { id: string; last_message: string; last_at: string; other_id: string; username: string; display_name: string | null };
-type Message = { id: string; sender_id: string; text: string; created_at: string; image_url?: string | null; file_url?: string | null; video_share_id?: string | null; video_row_id?: string | null };
+type Message = { pending?: boolean; id: string; sender_id: string; text: string; created_at: string; image_url?: string | null; file_url?: string | null; video_share_id?: string | null; video_row_id?: string | null };
 
 export default function ChatScreen() {
   const { conversation: requested, user: requestedUser, video: requestedVideo, videoRow: requestedVideoRow } = useLocalSearchParams<{ conversation?: string; user?: string; video?: string; videoRow?: string }>();
@@ -27,14 +29,35 @@ export default function ChatScreen() {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('All');
   const sharedVideoKeys = useRef(new Set<string>());
+  const { userId: sessionUser } = useSession();
+  const navigation = useNavigation();
+
+  // An open conversation fills the screen, like WhatsApp: hide the bottom bar.
+  useEffect(() => {
+    navigation.setOptions({ tabBarStyle: selected ? { display: 'none' } : undefined });
+  }, [navigation, selected]);
+
+  // No pop-up for the chat you're reading.
+  useEffect(() => { setOpenConversation(selected); return () => setOpenConversation(null); }, [selected]);
+
+  // Phone back button closes the open conversation instead of leaving the app.
+  useEffect(() => {
+    if (!selected) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSelected(null); return true; });
+    return () => sub.remove();
+  }, [selected]);
 
   useEffect(() => {
     let alive = true;
+    setBusy(true); setError('');
     const load = async () => {
       const { data: session } = await supabase?.auth.getSession() ?? { data: { session: null } };
       const me = session.session?.user.id;
-      if (!me) { if (alive) { setBusy(false); setError('Sign in to use Funtok chat.'); } return; }
+      if (!me) { if (alive) { setUserId(''); setConversations([]); setSelected(null); setBusy(false); setError('Sign in to use Funtok chat.'); } return; }
       setUserId(me);
+      // Open with the chats saved on this phone, then refresh from the internet.
+      const saved = await readCache<{ list: Conversation[]; people: typeof profiles }>(`chats:${me}`);
+      if (saved && alive) { setConversations(saved.list); setProfiles(saved.people); setBusy(false); }
       if (requestedUser && requestedUser !== me) {
         const { data: id, error: startError } = await supabase!.rpc('start_conversation', { _other: requestedUser });
         if (!startError && id) setSelected(id as string);
@@ -53,24 +76,43 @@ export default function ChatScreen() {
         const other = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id !== me)?.user_id ?? '';
         return { ...c, other_id: other, username: peopleById[other]?.username ?? 'Funtok friend', display_name: peopleById[other]?.display_name ?? null };
       }).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? '')) as Conversation[];
+      const keptPeople = Object.fromEntries(list.map((c) => [c.other_id, peopleById[c.other_id]]).filter(([, p]) => p)) as typeof profiles;
+      writeCache(`chats:${me}`, { list, people: keptPeople });
       if (alive) { setProfiles(peopleById as typeof profiles); setConversations(list); if (requested && ids.includes(requested)) setSelected(requested); }
     };
-    void load().catch((e) => alive && setError(e instanceof Error ? e.message : 'Could not load conversations.')).finally(() => alive && setBusy(false));
+    void load().catch((e) => alive && setError(isOffline(e) ? 'You’re offline. Showing saved chats.' : 'Couldn’t refresh chats.')).finally(() => alive && setBusy(false));
     return () => { alive = false; };
-  }, [requested]);
+  }, [requested, sessionUser]);
 
   useEffect(() => {
     if (!selected || !supabase) return;
     const client = supabase;
     let alive = true;
+    const key = `messages:${selected}`;
+    const outboxKey = `outbox:${selected}`;
     const load = async () => {
-      const { data } = await client.from('messages').select('id,sender_id,text,created_at').eq('conversation_id', selected).order('created_at', { ascending: true }).limit(300);
-      if (alive) setMessages((data ?? []) as Message[]);
+      const [saved, outbox] = await Promise.all([readCache<Message[]>(key), readCache<Message[]>(outboxKey)]);
+      const queued = outbox ?? [];
+      if (saved && alive) setMessages([...saved, ...queued]);
+      // Send anything typed while offline, in order.
+      const stillQueued: Message[] = [];
+      for (const item of queued) {
+        const { error } = await client.from('messages').insert({ conversation_id: selected, sender_id: item.sender_id, text: item.text });
+        if (error) stillQueued.push(item);
+      }
+      writeCache(outboxKey, stillQueued);
+      const { data, error } = await client.from('messages').select('id,sender_id,text,created_at').eq('conversation_id', selected).order('created_at', { ascending: true }).limit(300);
+      if (error || !alive) return;
+      const rows = (data ?? []) as Message[];
+      writeCache(key, rows.slice(-200));
+      setMessages([...rows, ...stillQueued]);
     };
+    setMessages([]);
     void load();
+    const retry = setInterval(() => { void readCache<Message[]>(outboxKey).then((q) => { if (q?.length) void load(); }); }, 10000);
     const channel = client.channel(`native-chat-${selected}`).on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${selected}` }, load).subscribe();
     void client.rpc('mark_read', { _cid: selected });
-    return () => { alive = false; void client.removeChannel(channel); };
+    return () => { alive = false; clearInterval(retry); void client.removeChannel(channel); };
   }, [selected]);
 
   useEffect(() => {
@@ -95,7 +137,14 @@ export default function ChatScreen() {
     if (!text || !selected || !supabase) return;
     setDraft('');
     const { error: sendError } = await supabase.from('messages').insert({ conversation_id: selected, sender_id: userId, text });
-    if (sendError) { setDraft(text); setError(sendError.message); }
+    if (!sendError) return;
+    if (!isOffline(sendError)) { setDraft(text); setError('Message not sent. Try again.'); return; }
+    // Offline: keep it with a clock and send it when the internet is back.
+    const queued: Message = { id: `local-${Date.now()}`, sender_id: userId, text, created_at: new Date().toISOString(), pending: true };
+    const outboxKey = `outbox:${selected}`;
+    const outbox = (await readCache<Message[]>(outboxKey)) ?? [];
+    writeCache(outboxKey, [...outbox, queued]);
+    setMessages((old) => [...old, queued]);
   };
 
   const startChat = async () => {
@@ -111,17 +160,17 @@ export default function ChatScreen() {
 
   const person = conversations.find((c) => c.id === selected);
   const visibleConversations = conversations.filter((c) => `${c.display_name ?? ''} ${c.username}`.toLowerCase().includes(search.toLowerCase()));
-  return <SafeAreaView style={styles.page} edges={['top','bottom']}>
+  return <SafeAreaView style={styles.page} edges={selected ? ['top', 'bottom'] : ['top']}>
     <View style={styles.header}>
-      {selected ? <Pressable onPress={() => setSelected(null)}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable> : <BrandLogo size="small" />}
-      <View style={styles.sideSwitch}><Pressable onPress={() => router.replace('/')}><Text allowFontScaling={false} style={styles.sideLabel}>FUN</Text></Pressable><Text allowFontScaling={false} style={styles.switchDivider} /><Text allowFontScaling={false} style={styles.selectedSide}>CHAT</Text></View>
+      {selected ? <Pressable hitSlop={10} onPress={() => setSelected(null)}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable> : <BrandLogo size="small" />}
+      <View style={styles.sideSwitch}><Pressable hitSlop={8} onPress={() => router.navigate('/')}><Text allowFontScaling={false} style={styles.sideLabel}>FUN</Text></Pressable><Text allowFontScaling={false} style={styles.switchDivider} /><Text allowFontScaling={false} style={styles.selectedSide}>CHAT</Text></View>
       <View style={styles.headerActions}>
         {!selected && <Pressable onPress={() => setSearchOpen((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="magnify" size={23} color="#fff" /></Pressable>}
         {!selected && <Pressable onPress={() => setAdding((v) => !v)} style={styles.iconButton}><MaterialCommunityIcons name="message-plus-outline" size={22} color="#fff" /></Pressable>}
       </View>
     </View>
     {busy ? <ActivityIndicator color={pink} style={{ flex: 1 }} /> : error && !userId ? <View style={styles.empty}><Text allowFontScaling={false} style={styles.emptyTitle}>{error}</Text><Pressable onPress={() => router.push('/auth')}><Text allowFontScaling={false} style={styles.cta}>Sign in</Text></Pressable></View> : selected ? <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <FlatList data={messages} keyExtractor={(m) => m.id} contentContainerStyle={styles.messageList} renderItem={({ item }) => <View style={[styles.bubble, item.sender_id === userId ? styles.mine : styles.theirs]}><Text allowFontScaling={false} style={styles.message}>{item.text}</Text></View>} />
+      <FlatList data={messages} keyExtractor={(m) => m.id} contentContainerStyle={styles.messageList} renderItem={({ item }) => <View style={[styles.bubble, item.sender_id === userId ? styles.mine : styles.theirs]}><Text allowFontScaling={false} style={styles.message}>{item.text}</Text>{item.pending && <MaterialCommunityIcons name="clock-outline" size={11} color="rgba(255,255,255,0.7)" style={{ alignSelf: 'flex-end', marginTop: 2 }} />}</View>} />
       <View style={styles.composer}><TextInput allowFontScaling={false} value={draft} onChangeText={setDraft} placeholder="Message..." placeholderTextColor="#97989F" style={styles.input} onSubmitEditing={() => void send()} /><Pressable style={styles.send} onPress={() => void send()}><Text allowFontScaling={false} style={{ color: '#fff', fontWeight: '800' }}>Send</Text></Pressable></View>
     </KeyboardAvoidingView> : <View style={{ flex: 1 }}>
       {searchOpen && <View style={styles.searchWrap}><MaterialCommunityIcons name="magnify" size={18} color="#97989F" /><TextInput allowFontScaling={false} value={search} onChangeText={setSearch} placeholder="Search chats..." placeholderTextColor="#97989F" style={styles.searchInput} /></View>}
@@ -134,7 +183,6 @@ export default function ChatScreen() {
       {!!error && <Text allowFontScaling={false} style={styles.error}>{error}</Text>}
       <FlatList data={visibleConversations} keyExtractor={(c) => c.id} ListEmptyComponent={<View style={styles.empty}><Text allowFontScaling={false} style={styles.emptyTitle}>No conversations yet</Text><Text allowFontScaling={false} style={styles.subtitle}>Start chatting with a Funtok username above.</Text></View>} renderItem={({ item }) => <Pressable style={styles.conversation} onPress={() => { setSelected(item.id); setError(''); }}><View style={styles.avatar}><Text allowFontScaling={false} style={styles.avatarText}>{(item.display_name || item.username).slice(0, 1).toUpperCase()}</Text></View><View style={{ flex: 1 }}><View style={styles.conversationHeading}><Text allowFontScaling={false} style={styles.name}>{item.display_name || item.username}</Text><Text allowFontScaling={false} style={styles.time}>{item.last_at ? new Date(item.last_at).toLocaleDateString() : ''}</Text></View><Text allowFontScaling={false} numberOfLines={1} style={styles.last}>{item.last_message || `@${item.username}`}</Text></View></Pressable>} />
     </View>}
-    {!selected && <BottomNav active="chat" userId={userId || undefined} />}
   </SafeAreaView>;
 }
 

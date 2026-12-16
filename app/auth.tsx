@@ -1,120 +1,159 @@
-import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../lib/supabase';
 import { BrandLogo } from '../components/BrandLogo';
+import { APP_ORIGIN, NATIVE_CALLBACK, NATIVE_RETURN_URL, authParams, completeAuthFromParams, friendlyAuthError, markPasswordResetRequested } from '../lib/auth-links';
 
 const pink = '#FB2C5F';
-const appOrigin = 'https://funtok-africa.lovable.app';
-const nativeCallback = 'com.funtok.app://oauth-callback';
-
-function authErrorMessage(error: { message: string; code?: string; status?: number }) {
-  const message = error.message.toLowerCase();
-  if (error.code === 'invalid_credentials' || message.includes('invalid login credentials')) return 'Email or password is incorrect.';
-  if (error.code === 'email_not_confirmed' || message.includes('email not confirmed')) return 'Confirm your email before signing in.';
-  if (error.status === 429 || message.includes('rate limit')) return 'Too many attempts. Wait a moment and try again.';
-  if (message.includes('fetch') || message.includes('network')) return 'Could not connect. Check your internet connection and try again.';
-  if (error.code === 'user_already_exists' || message.includes('user already registered')) return 'This email already has an account. Sign in instead.';
-  return error.message || 'Could not complete sign-in. Please try again.';
-}
+type Mode = 'signin' | 'signup' | 'forgot' | 'link';
 
 export default function AuthScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [mode, setMode] = useState<Mode>('signin');
   const [busy, setBusy] = useState(false);
-  const [confirmationEmail, setConfirmationEmail] = useState('');
+  const [waitingFor, setWaitingFor] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  const passwordRef = useRef('');
+  passwordRef.current = password;
+
+  const leave = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
+
+  // Already signed in (for example the confirmation link opened the app): go straight in.
+  useEffect(() => {
+    if (!supabase) return;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) router.replace('/');
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  // After sign-up, keep checking quietly: the moment the email is confirmed
+  // (on this phone or any other device), sign in automatically.
+  useEffect(() => {
+    if (!waitingFor || !supabase) return;
+    const client = supabase;
+    let stop = false;
+    const timer = setInterval(async () => {
+      if (stop || !passwordRef.current) return;
+      const { data } = await client.auth.signInWithPassword({ email: waitingFor, password: passwordRef.current });
+      if (!stop && data.session) { stop = true; router.replace('/'); }
+    }, 6000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [waitingFor]);
+
+  const notReady = () => { Alert.alert('Funtok isn’t connected', 'Please update the app and try again.'); };
+
   const signInWithGoogle = async () => {
-    if (!supabase) { Alert.alert('Backend not configured', 'Add the Supabase URL and anon key to your .env file.'); return; }
+    if (!supabase) return notReady();
     if (busy) return;
     setBusy(true);
     try {
       const state = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-      const broker = new URL(`${appOrigin}/~oauth/initiate`);
-      broker.search = new URLSearchParams({
-        provider: 'google',
-        redirect_uri: `${appOrigin}/native-auth-callback`,
-        prompt: 'select_account',
-        state,
-      }).toString();
-      const result = await WebBrowser.openAuthSessionAsync(broker.href, nativeCallback);
+      const query = new URLSearchParams({ provider: 'google', redirect_uri: NATIVE_RETURN_URL, prompt: 'select_account', state }).toString();
+      const result = await WebBrowser.openAuthSessionAsync(`${APP_ORIGIN}/~oauth/initiate?${query}`, NATIVE_CALLBACK);
+      // On some phones Android opens the app's sign-in return screen directly instead; that screen finishes sign-in.
       if (result.type !== 'success') return;
-      const text = result.url;
-      const queryStart = text.indexOf('?');
-      const hashStart = text.indexOf('#');
-      const query = queryStart >= 0 ? text.slice(queryStart + 1, hashStart >= 0 ? hashStart : undefined) : '';
-      const fragment = hashStart >= 0 ? text.slice(hashStart + 1) : '';
-      const queryParams = new URLSearchParams(query);
-      const fragmentParams = new URLSearchParams(fragment);
-      const accessToken = queryParams.get('access_token') ?? fragmentParams.get('access_token');
-      const refreshToken = queryParams.get('refresh_token') ?? fragmentParams.get('refresh_token');
-      if (!accessToken || !refreshToken) {
-        Alert.alert('Google sign-in failed', 'The callback did not include a valid session. Please try again.');
-        return;
-      }
-      const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-      if (error) throw error;
-      router.replace('/');
+      const done = await completeAuthFromParams(authParams(result.url));
+      if (done.ok) router.replace(done.next);
+      else Alert.alert('Google sign-in didn’t finish', done.message);
     } catch (error) {
-      Alert.alert('Google sign-in failed', authErrorMessage(error instanceof Error ? { message: error.message } : { message: 'Please try again.' }));
+      Alert.alert('Google sign-in didn’t finish', friendlyAuthError(error));
     } finally {
       setBusy(false);
     }
   };
+
   const submit = async () => {
-    if (!supabase) { Alert.alert('Backend not configured', 'Add the Supabase URL and anon key to your .env file.'); return; }
+    if (!supabase) return notReady();
     if (busy) return;
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !password) { Alert.alert('Missing details', 'Enter your email and password.'); return; }
-    if (creating && password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) { Alert.alert('Check your email', 'Enter the email address you use for Funtok.'); return; }
+    if ((mode === 'signin' || mode === 'signup') && !password) { Alert.alert('Missing password', 'Enter your password.'); return; }
+    if (mode === 'signup' && password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
     setBusy(true);
     try {
-      const result = creating
-        ? await supabase.auth.signUp({
-            email: cleanEmail,
-            password,
-            options: { emailRedirectTo: `${appOrigin}/auth-callback` },
-          })
-        : await supabase.auth.signInWithPassword({ email: cleanEmail, password });
-      if (result.error) {
-        if (result.error.code === 'email_not_confirmed' || result.error.message.toLowerCase().includes('email not confirmed')) {
-          setConfirmationEmail(cleanEmail);
-        }
-        throw result.error;
-      }
-      if (creating && !result.data.session) {
-        setConfirmationEmail(cleanEmail);
-        Alert.alert('Check your email', 'Confirm your email to finish creating your account.');
+      if (mode === 'forgot') {
+        await markPasswordResetRequested();
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: NATIVE_RETURN_URL });
+        if (error) throw error;
+        setSentTo(cleanEmail);
+      } else if (mode === 'link') {
+        const { error } = await supabase.auth.signInWithOtp({ email: cleanEmail, options: { emailRedirectTo: NATIVE_RETURN_URL, shouldCreateUser: false } });
+        if (error) throw error;
+        setSentTo(cleanEmail);
+      } else if (mode === 'signup') {
+        const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: NATIVE_RETURN_URL } });
+        if (error) throw error;
+        if (data.session) router.replace('/');
+        else setWaitingFor(cleanEmail);
       } else {
+        const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+        if (error) {
+          if (error.code === 'email_not_confirmed' || error.message.toLowerCase().includes('email not confirmed')) { setWaitingFor(cleanEmail); return; }
+          throw error;
+        }
         router.replace('/');
       }
     } catch (error) {
-      const detail = authErrorMessage(error instanceof Error ? { message: error.message, ...('code' in error ? { code: String(error.code) } : {}), ...('status' in error ? { status: Number(error.status) } : {}) } : { message: 'Please try again.' });
-      Alert.alert(creating ? 'Could not create account' : 'Sign in failed', detail);
+      Alert.alert(mode === 'signup' ? 'Couldn’t create account' : mode === 'signin' ? 'Couldn’t sign in' : 'Email not sent', friendlyAuthError(error));
     } finally {
       setBusy(false);
     }
   };
-  const resendConfirmation = async () => {
-    if (!supabase || !confirmationEmail || busy) return;
+
+  const resend = async () => {
+    if (!supabase || !waitingFor || busy) return;
     setBusy(true);
-    try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email: confirmationEmail,
-        options: { emailRedirectTo: `${appOrigin}/auth-callback` },
-      });
-      if (error) throw error;
-      Alert.alert('Email sent', 'Check your inbox and spam folder for the confirmation link.');
-    } catch (error) {
-      Alert.alert('Could not resend email', authErrorMessage(error instanceof Error ? { message: error.message } : { message: 'Please try again.' }));
-    } finally {
-      setBusy(false);
-    }
+    const { error } = await supabase.auth.resend({ type: 'signup', email: waitingFor, options: { emailRedirectTo: NATIVE_RETURN_URL } });
+    setBusy(false);
+    Alert.alert(error ? 'Email not sent' : 'Email sent', error ? friendlyAuthError(error) : 'Check your inbox and spam folder.');
   };
-  return <SafeAreaView style={styles.page}><View pointerEvents="none" style={styles.glowPink} /><View pointerEvents="none" style={styles.glowPurple} /><Pressable onPress={() => router.back()}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><View style={styles.content}><BrandLogo /><Text allowFontScaling={false} style={styles.heading}>{creating ? 'Join Funtok' : 'Welcome back'}</Text><Text allowFontScaling={false} style={styles.subtitle}>Sign in to your Fun Side and Chat Side.</Text><Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text allowFontScaling={false} style={styles.googleMark}>G</Text><Text allowFontScaling={false} style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable><View style={styles.divider}><View style={styles.rule} /><Text allowFontScaling={false} style={styles.or}>or</Text><View style={styles.rule} /></View><TextInput allowFontScaling={false} editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#97989F" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType="next" style={styles.input} /><TextInput allowFontScaling={false} editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#97989F" secureTextEntry autoComplete={creating ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} /><Pressable disabled={busy} onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text allowFontScaling={false} style={styles.buttonText}>{creating ? 'Create account' : 'Sign in'}</Text>}</Pressable>{!!confirmationEmail && <Pressable disabled={busy} onPress={() => void resendConfirmation()}><Text allowFontScaling={false} style={styles.resend}>Resend confirmation email to {confirmationEmail}</Text></Pressable>}<Pressable disabled={busy} onPress={() => { setCreating((v) => !v); setConfirmationEmail(''); }}><Text allowFontScaling={false} style={styles.toggle}>{creating ? 'Already have an account? Sign in' : 'New to Funtok? Create an account'}</Text></Pressable></View></KeyboardAvoidingView></SafeAreaView>;
+
+  const switchMode = (next: Mode) => { setMode(next); setSentTo(''); setWaitingFor(''); };
+
+  if (waitingFor || sentTo) {
+    const confirming = !!waitingFor;
+    return <SafeAreaView style={styles.page}><View pointerEvents="none" style={styles.glowPink} /><View style={styles.content}>
+      <BrandLogo />
+      <Text allowFontScaling={false} style={styles.heading}>Check your email</Text>
+      <Text allowFontScaling={false} style={styles.subtitle}>{confirming
+        ? `We sent a confirmation link to ${waitingFor}. Tap it, and Funtok will sign you in here automatically.`
+        : mode === 'forgot' ? `We sent a password reset link to ${sentTo}. Open it on this phone to set a new password.`
+        : `We sent a sign-in link to ${sentTo}. Open it on this phone to sign in.`}</Text>
+      {confirming && <View style={styles.waitingRow}><ActivityIndicator color={pink} /><Text allowFontScaling={false} style={styles.or}>Waiting for confirmation…</Text></View>}
+      {confirming && <Pressable disabled={busy} onPress={() => void resend()}><Text allowFontScaling={false} style={styles.resend}>Resend email</Text></Pressable>}
+      <Pressable onPress={() => switchMode('signin')}><Text allowFontScaling={false} style={styles.toggle}>Back to sign in</Text></Pressable>
+    </View></SafeAreaView>;
+  }
+
+  const title = mode === 'signup' ? 'Join Funtok' : mode === 'forgot' ? 'Reset password' : mode === 'link' ? 'Sign in with email link' : 'Welcome back';
+  const action = mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : mode === 'link' ? 'Send sign-in link' : 'Sign in';
+  const needsPassword = mode === 'signin' || mode === 'signup';
+
+  return <SafeAreaView style={styles.page}><View pointerEvents="none" style={styles.glowPink} /><View pointerEvents="none" style={styles.glowPurple} />
+    <Pressable hitSlop={12} onPress={leave}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable>
+    <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <BrandLogo />
+        <Text allowFontScaling={false} style={styles.heading}>{title}</Text>
+        <Text allowFontScaling={false} style={styles.subtitle}>{mode === 'forgot' ? 'We’ll email you a link to set a new password.' : mode === 'link' ? 'No password needed. We’ll email you a link.' : 'Sign in to your Fun Side and Chat Side.'}</Text>
+        {needsPassword && <>
+          <Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text allowFontScaling={false} style={styles.googleMark}>G</Text><Text allowFontScaling={false} style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable>
+          <View style={styles.divider}><View style={styles.rule} /><Text allowFontScaling={false} style={styles.or}>or</Text><View style={styles.rule} /></View>
+        </>}
+        <TextInput allowFontScaling={false} editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#97989F" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType={needsPassword ? 'next' : 'send'} onSubmitEditing={() => { if (!needsPassword) void submit(); }} style={styles.input} />
+        {needsPassword && <TextInput allowFontScaling={false} editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#97989F" secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} />}
+        {mode === 'signin' && <Pressable onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end' }}><Text allowFontScaling={false} style={styles.forgot}>Forgot password?</Text></Pressable>}
+        <Pressable disabled={busy} onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text allowFontScaling={false} style={styles.buttonText}>{action}</Text>}</Pressable>
+        {mode === 'signin' && <Pressable disabled={busy} onPress={() => switchMode('link')}><Text allowFontScaling={false} style={styles.resend}>Email me a sign-in link instead</Text></Pressable>}
+        <Pressable disabled={busy} onPress={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}><Text allowFontScaling={false} style={styles.toggle}>{mode === 'signin' ? 'New to Funtok? Create an account' : mode === 'signup' ? 'Already have an account? Sign in' : 'Back to sign in'}</Text></Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
 }
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000', padding: 20, overflow: 'hidden' },
@@ -122,7 +161,9 @@ const styles = StyleSheet.create({
   glowPink: { position: 'absolute', top: 100, right: -120, width: 280, height: 280, borderRadius: 140, backgroundColor: 'rgba(251,44,95,0.12)' },
   glowPurple: { position: 'absolute', bottom: 60, left: -150, width: 320, height: 320, borderRadius: 160, backgroundColor: 'rgba(135,72,255,0.1)' },
   back: { color: '#fff', fontSize: 38 },
-  content: { flex: 1, justifyContent: 'center', paddingBottom: 30, gap: 12 },
+  content: { flexGrow: 1, justifyContent: 'center', paddingBottom: 30, gap: 12 },
+  waitingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 },
+  forgot: { color: '#97989F', fontSize: 12, fontWeight: '600' },
   heading: { color: '#fff', fontSize: 27, fontWeight: '900', textAlign: 'center', marginTop: 12 },
   subtitle: { color: '#97989F', fontSize: 14, textAlign: 'center', marginBottom: 10 },
   googleButton: { height: 50, borderRadius: 12, backgroundColor: '#131314', borderWidth: 1, borderColor: 'rgba(255,255,255,0.38)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, marginTop: 16 },
