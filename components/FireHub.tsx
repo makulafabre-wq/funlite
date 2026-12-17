@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './AppText';
 import { router } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { avatarUrl } from '../lib/avatar';
@@ -117,11 +118,11 @@ export function FireHub({ userId }: { userId?: string }) {
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 112, paddingBottom: 92 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20 },
-  title: { color: '#fff', fontSize: 24, fontWeight: '800' },
+  title: { fontFamily: 'display', color: '#fff', fontSize: 24, fontWeight: '800' },
   cards: { flexDirection: 'row', gap: 12 },
   card: { flex: 1, minHeight: 128, padding: 15, borderRadius: 16, backgroundColor: '#1b1b1f', borderWidth: 1, borderColor: 'rgba(172,95,255,0.22)', justifyContent: 'center', gap: 8, shadowColor: '#8e56ff', shadowOpacity: 0.18, shadowRadius: 14, elevation: 8 },
   battle: { backgroundColor: '#b1265d', borderColor: '#ff4b86', shadowColor: '#FB2C5F', shadowOpacity: 0.6, shadowRadius: 18, elevation: 12 },
-  cardTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  cardTitle: { fontFamily: 'display', color: '#fff', fontSize: 16, fontWeight: '800' },
   cardSubtitle: { color: '#c4bfca', fontSize: 12 },
   groupCard: { flexDirection: 'row', alignItems: 'center', marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: '#0D0D0F', gap: 12 },
   groupIcon: { width: 44, height: 44, borderRadius: 13, backgroundColor: '#30253e', alignItems: 'center', justifyContent: 'center' },

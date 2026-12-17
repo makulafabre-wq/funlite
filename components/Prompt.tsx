@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './AppText';
 
 /** A small text box dialog (Android has no built-in one). */
 export function Prompt({ visible, title, initial = '', placeholder, onSubmit, onClose }: { visible: boolean; title: string; initial?: string; placeholder?: string; onSubmit: (text: string) => void; onClose: () => void }) {

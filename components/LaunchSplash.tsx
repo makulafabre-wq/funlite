@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
+import { Text } from './AppText';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
@@ -65,7 +66,7 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginTop: -80 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 22 },
   logo: { width: 86, height: 86, borderRadius: 24, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '45deg' }] },
-  wordmark: { color: '#fff', fontSize: 54, fontWeight: '900', letterSpacing: -2 },
+  wordmark: { fontFamily: 'display', color: '#fff', fontSize: 54, fontWeight: '900', letterSpacing: -2 },
   tagline: { color: '#aaa9bb', fontSize: 25, fontWeight: '500', marginTop: 24, letterSpacing: 0.2 },
   loading: { position: 'absolute', bottom: 154, alignItems: 'center', justifyContent: 'center' },
   spinner: { width: 58, height: 58, borderRadius: 29, borderWidth: 6, borderTopColor: '#fe5b9e', borderRightColor: '#a84ad8', borderBottomColor: '#5f2f76', borderLeftColor: '#352149' },

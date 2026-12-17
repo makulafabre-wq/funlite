@@ -1,5 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './AppText';
 import Svg, { Path } from 'react-native-svg';
 
 export function BrandLogo({ size = 'medium' }: { size?: 'small' | 'medium' }) {
@@ -23,6 +24,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mark: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   diamond: { position: 'absolute', width: 8, height: 8, left: 5, bottom: -3, backgroundColor: '#a65cff', transform: [{ rotate: '45deg' }] },
-  name: { color: '#fff', fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
+  name: { fontFamily: 'display', color: '#fff', fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
   smallName: { fontSize: 17 },
 });

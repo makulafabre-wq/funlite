@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/AppText';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -164,7 +165,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, justifyContent: 'center', paddingBottom: 30, gap: 12 },
   waitingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 },
   forgot: { color: '#97989F', fontSize: 12, fontWeight: '600' },
-  heading: { color: '#fff', fontSize: 27, fontWeight: '900', textAlign: 'center', marginTop: 12 },
+  heading: { fontFamily: 'display', color: '#fff', fontSize: 27, fontWeight: '900', textAlign: 'center', marginTop: 12 },
   subtitle: { color: '#97989F', fontSize: 14, textAlign: 'center', marginBottom: 10 },
   googleButton: { height: 50, borderRadius: 12, backgroundColor: '#131314', borderWidth: 1, borderColor: 'rgba(255,255,255,0.38)', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, marginTop: 16 },
   googleMark: { color: '#4285f4', fontSize: 18, fontWeight: '900' },

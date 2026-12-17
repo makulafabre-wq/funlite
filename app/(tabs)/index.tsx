@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View, type TextProps } from 'react-native';
+import { ActivityIndicator, Animated, Easing, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View, type TextProps } from 'react-native';
+import { Text, TextInput } from '../../components/AppText';
 import { useIsFocused } from '@react-navigation/native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -45,7 +46,7 @@ function Avatar({ path, name, size, ring }: { path: string | null | undefined; n
     return () => { alive = false; };
   }, [path]);
   return <LinearGradient colors={[C.accent, C.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: C.fg }}>
-    <T style={{ color: '#fff', fontWeight: '700', fontSize: size * 0.4 }}>{(name || '?').charAt(0).toUpperCase()}</T>
+    <T style={{ color: '#fff', fontFamily: 'display', fontWeight: '700', fontSize: size * 0.4 }}>{(name || '?').charAt(0).toUpperCase()}</T>
     {uri && !failed && <Image source={{ uri }} onError={() => setFailed(true)} style={StyleSheet.absoluteFill} />}
   </LinearGradient>;
 }
@@ -232,7 +233,7 @@ export default function FeedScreen() {
         setOffline(true);
         if (kept.length) { setVideos(kept); setActive(0); }
         else if (!saved?.length) setError('You’re offline. Videos you watch will be saved here for next time.');
-      } else if (!saved?.length) setError('Couldn’t load videos. Pull down to try again.');
+      } else if (!saved?.length) setError('Check your internet, then pull down to try again.');
     } finally { setLoading(false); }
   }, [tab, sessionUser]);
   useEffect(() => { void load(); }, [load]);
@@ -292,9 +293,9 @@ const styles = StyleSheet.create({
   topbar: { height: 48, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 18 },
   sideSwitch: { flexDirection: 'row', gap: 18, alignItems: 'center' },
-  selectedSide: { color: C.fg, fontSize: 14, fontWeight: '700', letterSpacing: 0.5, ...shadow },
+  selectedSide: { fontFamily: 'display', color: C.fg, fontSize: 14, fontWeight: '700', letterSpacing: 0.5, ...shadow },
   sideUnderline: { marginTop: 3, height: 2, borderRadius: 1, backgroundColor: C.primary },
-  sideLabel: { color: C.mutedFg, fontSize: 14, fontWeight: '600', letterSpacing: 0.5, marginBottom: 5 },
+  sideLabel: { fontFamily: 'display', color: C.mutedFg, fontSize: 14, fontWeight: '600', letterSpacing: 0.5, marginBottom: 5 },
   tabs: { flexGrow: 1, justifyContent: 'space-around', paddingHorizontal: 6 },
   tab: { height: 34, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   tabInner: { flexDirection: 'row', alignItems: 'center', gap: 3 },
@@ -303,7 +304,7 @@ const styles = StyleSheet.create({
   underline: { position: 'absolute', bottom: 2, width: 20, height: 2, borderRadius: 1, backgroundColor: C.fg },
   searchInput: { marginHorizontal: 12, marginBottom: 4, height: 38, borderRadius: 19, backgroundColor: C.secondary, color: C.fg, paddingHorizontal: 14, fontSize: 14 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
-  emptyTitle: { color: C.fg, fontSize: 18, fontWeight: '700', textAlign: 'center' },
+  emptyTitle: { fontFamily: 'display', color: C.fg, fontSize: 18, fontWeight: '700', textAlign: 'center' },
   helper: { color: C.mutedFg, marginTop: 8, textAlign: 'center', fontSize: 14 },
   retry: { color: C.primary, fontWeight: '700', marginTop: 18, fontSize: 14 },
   primaryButton: { backgroundColor: C.primary, marginTop: 18, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 10 },

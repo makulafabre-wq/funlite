@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/AppText';
 import { Feather } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
@@ -20,8 +21,8 @@ import { Prompt } from '../../components/Prompt';
 const PINK = '#FB2C5F';
 const FG = '#F8F8F8';
 const MUTED = '#97989F';
-const ONLINE = '#22C55E';
-const TICK_READ = '#53BDEB';
+const ONLINE = '#40CC6D';
+const TICK_READ = '#51BFEE';
 
 type Conversation = { id: string; last_message: string; last_at: string; other_id: string; name: string; username: string; avatar: string | null; unread: number; otherReadAt: string | null; otherTypingAt: string | null; onlineUntil: string | null; lastSeenAt: string | null };
 type Message = { pending?: boolean; id: string; sender_id: string; text: string | null; created_at: string; image_url?: string | null; audio_url?: string | null; file_url?: string | null; file_name?: string | null; video_share_id?: string | null; video_row_id?: string | null };
@@ -447,14 +448,14 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000' },
   header: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
   sideSwitch: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  sideLabel: { color: MUTED, fontSize: 13, fontWeight: '700' },
-  selectedSide: { color: FG, fontSize: 13, fontWeight: '800', paddingVertical: 5, borderBottomWidth: 2, borderBottomColor: PINK },
+  sideLabel: { fontFamily: 'display', color: MUTED, fontSize: 13, fontWeight: '700' },
+  selectedSide: { fontFamily: 'display', color: FG, fontSize: 13, fontWeight: '800', paddingVertical: 5, borderBottomWidth: 2, borderBottomColor: PINK },
   switchDivider: { width: 1, height: 16, backgroundColor: 'rgba(255,255,255,0.14)' },
   headerActions: { flexDirection: 'row', gap: 2 },
   iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30, gap: 8 },
   emptyList: { alignItems: 'center', padding: 40, gap: 6 },
-  emptyTitle: { color: FG, fontWeight: '800', fontSize: 17, textAlign: 'center' },
+  emptyTitle: { fontFamily: 'display', color: FG, fontWeight: '800', fontSize: 17, textAlign: 'center' },
   subtitle: { color: MUTED, fontSize: 13, textAlign: 'center' },
   cta: { marginTop: 12, backgroundColor: PINK, borderRadius: 12, paddingHorizontal: 30, paddingVertical: 12 },
   ctaText: { color: '#fff', fontWeight: '800' },
@@ -480,19 +481,19 @@ const styles = StyleSheet.create({
   onlineDot: { position: 'absolute', right: 0, bottom: 0, backgroundColor: ONLINE, borderWidth: 2, borderColor: '#000' },
   fab: { position: 'absolute', right: 18, bottom: 18, width: 56, height: 56, borderRadius: 18, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center', elevation: 6 },
   thread: { flex: 1, backgroundColor: '#0B0B0D' },
-  threadHeader: { height: 58, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: '#121316', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#26272B' },
+  threadHeader: { height: 58, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, backgroundColor: '#1C282E', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#26272B' },
   threadWho: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0, marginLeft: 4 },
   threadName: { color: FG, fontWeight: '800', fontSize: 16 },
   threadStatus: { color: MUTED, fontSize: 12, marginTop: 1 },
-  wall: { flex: 1, backgroundColor: '#0B0B0D' },
+  wall: { flex: 1, backgroundColor: '#091115' },
   messageList: { paddingHorizontal: 10, paddingVertical: 12, gap: 4 },
   dayPill: { alignSelf: 'center', backgroundColor: '#1C1D21', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginVertical: 8 },
   dayText: { color: MUTED, fontSize: 12, fontWeight: '600' },
   encrypt: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#1C1A12', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, marginTop: 20 },
-  encryptText: { color: '#E8C66A', fontSize: 12 },
+  encryptText: { color: '#F7BE2B', fontSize: 12 },
   bubble: { maxWidth: '82%', borderRadius: 12, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 5, marginVertical: 1 },
-  mine: { alignSelf: 'flex-end', backgroundColor: '#5A2346', borderTopRightRadius: 3 },
-  theirs: { alignSelf: 'flex-start', backgroundColor: '#1E1F23', borderTopLeftRadius: 3 },
+  mine: { alignSelf: 'flex-end', backgroundColor: '#045B48', borderTopRightRadius: 3 },
+  theirs: { alignSelf: 'flex-start', backgroundColor: '#1C282E', borderTopLeftRadius: 3 },
   message: { color: FG, fontSize: 15, lineHeight: 20 },
   bubbleFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 8 },
   photoFoot: { position: 'absolute', right: 10, bottom: 8 },
@@ -505,7 +506,7 @@ const styles = StyleSheet.create({
   photo: { width: 230, height: 270, borderRadius: 9, backgroundColor: '#26272B' },
   attachment: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
   threadNote: { color: MUTED, fontSize: 12, textAlign: 'center', paddingVertical: 4 },
-  blocked: { padding: 16, alignItems: 'center', backgroundColor: '#121316' },
+  blocked: { padding: 16, alignItems: 'center', backgroundColor: '#1C282E' },
   blockedText: { color: MUTED, fontSize: 14 },
   replyBar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginBottom: -2, padding: 10, backgroundColor: '#1A1B1E', borderTopLeftRadius: 14, borderTopRightRadius: 14 },
   replyLine: { width: 3, alignSelf: 'stretch', backgroundColor: PINK, borderRadius: 2 },

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/AppText';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandLogo } from '../components/BrandLogo';
@@ -36,7 +37,7 @@ export default function NewPasswordScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000', padding: 20 },
   content: { flex: 1, justifyContent: 'center', gap: 12 },
-  heading: { color: '#fff', fontSize: 24, fontWeight: '900', textAlign: 'center', marginVertical: 12 },
+  heading: { fontFamily: 'display', color: '#fff', fontSize: 24, fontWeight: '900', textAlign: 'center', marginVertical: 12 },
   input: { color: '#fff', backgroundColor: 'rgba(32,32,32,0.94)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderRadius: 12, paddingHorizontal: 15, minHeight: 50 },
   button: { backgroundColor: '#FB2C5F', borderRadius: 12, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontWeight: '800', fontSize: 15 },

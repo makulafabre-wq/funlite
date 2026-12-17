@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './AppText';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -125,7 +126,7 @@ const styles = StyleSheet.create({
   bellDot: { position: 'absolute', top: -6, right: -8, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center' },
   bellDotText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   page: { flex: 1, backgroundColor: '#000000' }, header: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' }, back: { color: '#fff', fontSize: 34, width: 30 }, headerTitle: { color: '#fff', fontSize: 17, fontWeight: '800' }, headerAction: { color: '#fff', fontSize: 20 }, signOut: { color: '#97989F', fontSize: 13, fontWeight: '700' }, empty: { flex: 1, alignItems: 'center', justifyContent: 'center' }, emptyText: { color: '#fff' },
-  cover: { height: 150, backgroundColor: '#351a55', alignItems: 'center', justifyContent: 'center' }, coverText: { color: '#bd82ff', fontSize: 26, fontWeight: '900', letterSpacing: 5 },
+  cover: { height: 150, backgroundColor: '#351a55', alignItems: 'center', justifyContent: 'center' }, coverText: { fontFamily: 'display', color: '#bd82ff', fontSize: 26, fontWeight: '900', letterSpacing: 5 },
   identity: { marginTop: -42, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }, avatar: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#3a3a3a', borderWidth: 4, borderColor: '#000000', alignItems: 'center', justifyContent: 'center' }, avatarText: { color: '#fff', fontSize: 34, fontWeight: '900' },
   actions: { flexDirection: 'row', gap: 8, marginBottom: 8 }, primaryButton: { backgroundColor: PINK, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 9 }, primaryText: { color: '#fff', fontWeight: '800' }, secondaryButton: { backgroundColor: '#1A1B1E', borderRadius: 18, paddingHorizontal: 16, paddingVertical: 9 }, secondaryText: { color: '#fff', fontWeight: '800' }, messageButton: { backgroundColor: '#1A1B1E', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 9 },
   details: { paddingHorizontal: 16, paddingTop: 10 }, name: { color: '#fff', fontSize: 20, fontWeight: '900' }, username: { color: '#97989F', fontSize: 13, marginTop: 2 }, bio: { color: '#ddd', marginTop: 8 }, active: { color: '#5bd99d', fontSize: 12, marginTop: 8 },

@@ -1,8 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 /** Height of the bar above the phone's own navigation buttons. */
 export const BOTTOM_NAV_HEIGHT = 56;
@@ -51,6 +53,11 @@ export function FuntokTabBar({ state, descriptors, navigation }: BottomTabBarPro
       {tab('index')}
       {tab('market')}
       <Pressable style={styles.createWrap} onPress={() => router.push('/upload')} accessibilityRole="button" accessibilityLabel="Create video">
+        {/* Pink glow, like the web app's shadow-glow; drawn so it shows on every Android version. */}
+        <Svg pointerEvents="none" width={96} height={70} style={styles.glow}>
+          <Defs><RadialGradient id="glow" cx="50%" cy="50%" rx="50%" ry="50%"><Stop offset="0" stopColor={PRIMARY} stopOpacity={0.45} /><Stop offset="1" stopColor={PRIMARY} stopOpacity={0} /></RadialGradient></Defs>
+          <Ellipse cx={48} cy={35} rx={48} ry={35} fill="url(#glow)" />
+        </Svg>
         <View style={styles.create}><Feather name="plus" size={24} color="#fff" /></View>
       </Pressable>
       {tab('chat')}
@@ -65,5 +72,6 @@ const styles = StyleSheet.create({
   label: { color: MUTED, fontSize: 10, fontWeight: '500', includeFontPadding: false },
   active: { color: FG },
   createWrap: { flex: 1, height: BOTTOM_NAV_HEIGHT, alignItems: 'center', justifyContent: 'center' },
-  create: { width: 48, height: 34, borderRadius: 8, backgroundColor: PRIMARY, alignItems: 'center', justifyContent: 'center', shadowColor: PRIMARY, shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 8 },
+  create: { width: 48, height: 34, borderRadius: 8, backgroundColor: PRIMARY, alignItems: 'center', justifyContent: 'center', },
+  glow: { position: 'absolute', alignSelf: 'center', top: (BOTTOM_NAV_HEIGHT - 70) / 2 },
 });

@@ -49,6 +49,23 @@
         {
           "color": "#FB2C5F"
         }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/dm-sans/600SemiBold/DMSans_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/dm-sans/700Bold/DMSans_700Bold.ttf",
+            "./node_modules/@expo-google-fonts/dm-sans/800ExtraBold/DMSans_800ExtraBold.ttf",
+            "./node_modules/@expo-google-fonts/unbounded/400Regular/Unbounded_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/unbounded/500Medium/Unbounded_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/unbounded/600SemiBold/Unbounded_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/unbounded/700Bold/Unbounded_700Bold.ttf",
+            "./node_modules/@expo-google-fonts/unbounded/800ExtraBold/Unbounded_800ExtraBold.ttf"
+          ]
+        }
       ]
     ],
     "ios": {
