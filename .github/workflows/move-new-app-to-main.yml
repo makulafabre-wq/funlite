@@ -1,0 +1,31 @@
+
+
+name: Move new app to main
+
+# Run once from the Actions tab. It copies the new native app from
+# copilot/funlite-apk-build into main, so every APK build uses the new app.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge the new app into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin copilot/funlite-apk-build
+          git merge --no-edit origin/copilot/funlite-apk-build -m "Move the new native app into main"
+          test -f app/\(tabs\)/chat.tsx && test -f lib/status.ts && test -f components/Statuses.tsx
+          git push origin HEAD:main
+          echo "Done. Now run Build Android APK on main."
+
