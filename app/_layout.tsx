@@ -1,8 +1,26 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { setVideoCacheSizeAsync } from 'expo-video';
 import { LaunchSplash } from '../components/LaunchSplash';
+import { NotificationWatcher } from '../lib/notifications';
+
+// Room on the phone for about the last 10 videos watched, so they play offline.
+void setVideoCacheSizeAsync(400 * 1024 * 1024).catch(() => undefined);
 
 export default function RootLayout() {
-  return <SafeAreaProvider><StatusBar style="light" backgroundColor="#050505" translucent={false} /><Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#050505' } }} /><LaunchSplash /></SafeAreaProvider>;
+  return <SafeAreaProvider>
+    <StatusBar style="light" />
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#000000' }, animation: 'slide_from_right', animationDuration: 220 }}>
+      <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
+      <Stack.Screen name="auth" options={{ animation: 'fade' }} />
+      <Stack.Screen name="oauth-callback" options={{ animation: 'none', gestureEnabled: false }} />
+      <Stack.Screen name="new-password" options={{ animation: 'fade' }} />
+      <Stack.Screen name="upload" options={{ animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="activity" />
+      <Stack.Screen name="fire/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
+    </Stack>
+    <NotificationWatcher />
+    <LaunchSplash />
+  </SafeAreaProvider>;
 }

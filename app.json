@@ -2,7 +2,10 @@
   "expo": {
     "name": "Funtok",
     "slug": "funlite",
-    "scheme": "funtok",
+    "scheme": [
+      "funtok",
+      "com.funtok.app"
+    ],
     "icon": "./assets/icon.png",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,10 +16,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-logo.png",
-          "imageWidth": 300,
+          "image": "./assets/icon.png",
+          "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#050505"
+          "backgroundColor": "#090a1d"
         }
       ],
       [
@@ -26,7 +29,27 @@
           "cameraPermission": "Allow Funtok to record videos."
         }
       ],
-      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }]
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
+      "expo-web-browser",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow Funtok to use your camera for Fire lives.",
+          "microphonePermission": "Allow Funtok to use your microphone for Fire lives."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FB2C5F"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": false,
@@ -40,7 +63,15 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0b0d1e"
       },
-      "permissions": ["android.permission.INTERNET"]
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.WAKE_LOCK",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
     },
     "androidNavigationBar": {
       "backgroundColor": "#050505",
@@ -48,10 +79,13 @@
       "enforceContrast": false
     },
     "androidStatusBar": {
-      "backgroundColor": "#050505",
+      "backgroundColor": "#090a1d",
       "barStyle": "light-content",
-      "translucent": false
+      "translucent": false,
+      "hidden": true
     },
-    "experiments": { "typedRoutes": true }
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

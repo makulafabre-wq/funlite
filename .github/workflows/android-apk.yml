@@ -2,6 +2,19 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      supabase_url:
+        description: Supabase project URL (optional if configured in repository variables)
+        required: false
+        type: string
+      supabase_publishable_key:
+        description: Supabase publishable key (optional if configured in repository variables)
+        required: false
+        type: string
+      upload_ticket_url:
+        description: Secure Bunny upload-ticket endpoint (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -11,9 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || vars.SUPABASE_URL || secrets.EXPO_PUBLIC_SUPABASE_URL || secrets.SUPABASE_URL }}
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
-      EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.supabase_url || vars.EXPO_PUBLIC_SUPABASE_URL || vars.SUPABASE_URL || secrets.EXPO_PUBLIC_SUPABASE_URL || secrets.SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key || secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ inputs.upload_ticket_url || vars.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
 
     steps:
       - name: Check out repository

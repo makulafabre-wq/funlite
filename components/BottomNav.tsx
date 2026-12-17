@@ -1,48 +1,69 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-type Destination = 'fun' | 'market' | 'chat' | 'profile';
+/** Height of the bar above the phone's own navigation buttons. */
+export const BOTTOM_NAV_HEIGHT = 56;
 
-export function BottomNav({ active, userId }: { active: Destination; userId?: string }) {
-  const goToProfile = () => {
-    if (userId) router.push({ pathname: '/profile/[id]', params: { id: userId } });
-    else router.push('/auth');
+const FG = '#F8F8F8';
+const MUTED = '#97989F';
+const PRIMARY = '#FB2C5F';
+
+const ITEMS: Record<string, { icon: keyof typeof Feather.glyphMap; label: string }> = {
+  index: { icon: 'film', label: 'Fun' },
+  market: { icon: 'shopping-bag', label: 'Market' },
+  chat: { icon: 'message-circle', label: 'Chat' },
+  me: { icon: 'user', label: 'Profile' },
+};
+
+function Item({ icon, label, selected, onPress }: { icon: keyof typeof Feather.glyphMap; label: string; selected: boolean; onPress: () => void }) {
+  return <Pressable style={styles.item} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected }} android_ripple={{ color: 'rgba(255,255,255,0.08)', borderless: true }}>
+    <Feather name={icon} size={23} color={selected ? FG : MUTED} />
+    <Text allowFontScaling={false} style={[styles.label, selected && styles.active]}>{label}</Text>
+  </Pressable>;
+}
+
+/**
+ * Funtok's bottom bar. It switches tabs in place (no new page, no zoom
+ * animation) and leaves room for the phone's own navigation buttons.
+ */
+export function FuntokTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const focused = state.routes[state.index];
+  const focusedStyle = StyleSheet.flatten(descriptors[focused.key]?.options.tabBarStyle) as { display?: string } | undefined;
+  if (focusedStyle?.display === 'none') return null;
+
+  const go = (name: string, key: string) => {
+    const event = navigation.emit({ type: 'tabPress', target: key, canPreventDefault: true });
+    if (focused.key !== key && !event.defaultPrevented) navigation.navigate(name);
+  };
+  const tab = (name: string) => {
+    const route = state.routes.find((r) => r.name === name);
+    if (!route) return null;
+    const item = ITEMS[name];
+    return <Item key={route.key} icon={item.icon} label={item.label} selected={focused.key === route.key} onPress={() => go(name, route.key)} />;
   };
 
   return (
-    <View style={styles.bar}>
-      <Pressable style={styles.item} onPress={() => router.replace('/')} accessibilityRole="button">
-        <MaterialCommunityIcons name="movie-open-play-outline" size={23} color={active === 'fun' ? '#fff' : '#888'} style={active === 'fun' ? styles.activeIcon : undefined} />
-        <Text style={[styles.label, active === 'fun' && styles.active]}>Fun</Text>
+    <View style={[styles.bar, { height: BOTTOM_NAV_HEIGHT + insets.bottom, paddingBottom: insets.bottom }]}>
+      {tab('index')}
+      {tab('market')}
+      <Pressable style={styles.createWrap} onPress={() => router.push('/upload')} accessibilityRole="button" accessibilityLabel="Create video">
+        <View style={styles.create}><Feather name="plus" size={24} color="#fff" /></View>
       </Pressable>
-      <Pressable style={styles.item} onPress={() => router.push('/market')} accessibilityRole="button">
-        <MaterialCommunityIcons name="storefront-outline" size={23} color={active === 'market' ? '#fff' : '#888'} style={active === 'market' ? styles.activeIcon : undefined} />
-        <Text style={[styles.label, active === 'market' && styles.active]}>Market</Text>
-      </Pressable>
-      <Pressable onPress={() => router.push('/upload')} accessibilityRole="button" accessibilityLabel="Create video">
-        <LinearGradient colors={['#fe2c55', '#ed1e68']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.create}>
-        <MaterialCommunityIcons name="plus" size={28} color="#fff" />
-        </LinearGradient>
-      </Pressable>
-      <Pressable style={styles.item} onPress={() => router.push('/chat')} accessibilityRole="button">
-        <MaterialCommunityIcons name="message-text-outline" size={23} color={active === 'chat' ? '#fff' : '#888'} style={active === 'chat' ? styles.activeIcon : undefined} />
-        <Text style={[styles.label, active === 'chat' && styles.active]}>Chat</Text>
-      </Pressable>
-      <Pressable style={styles.item} onPress={goToProfile} accessibilityRole="button">
-        <MaterialCommunityIcons name="account-outline" size={23} color={active === 'profile' ? '#fff' : '#888'} style={active === 'profile' ? styles.activeIcon : undefined} />
-        <Text style={[styles.label, active === 'profile' && styles.active]}>{userId ? 'Profile' : 'Sign in'}</Text>
-      </Pressable>
+      {tab('chat')}
+      {tab('me')}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { height: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#050505', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.12)' },
-  item: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 2 },
-  label: { color: '#888', fontSize: 11, fontWeight: '500', includeFontPadding: false },
-  active: { color: '#fff' },
-  activeIcon: { textShadowColor: 'rgba(255,255,255,0.7)', textShadowRadius: 7 },
-  create: { width: 48, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center', shadowColor: '#fe2c55', shadowOpacity: 0.85, shadowRadius: 12, elevation: 10 },
+  bar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#000000', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.10)' },
+  item: { flex: 1, height: BOTTOM_NAV_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  label: { color: MUTED, fontSize: 10, fontWeight: '500', includeFontPadding: false },
+  active: { color: FG },
+  createWrap: { flex: 1, height: BOTTOM_NAV_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  create: { width: 48, height: 34, borderRadius: 8, backgroundColor: PRIMARY, alignItems: 'center', justifyContent: 'center', shadowColor: PRIMARY, shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 8 },
 });

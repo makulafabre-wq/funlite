@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 
@@ -28,6 +29,8 @@ export function LaunchSplash() {
 
   const rotate = rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return (
+    <>
+    <StatusBar hidden />
     <Animated.View pointerEvents="none" style={[styles.screen, { opacity }]}>
       <View style={styles.decorLeft} />
       <View style={[styles.decorRight, { transform: [{ rotate: '-12deg' }] }]} />
@@ -38,19 +41,20 @@ export function LaunchSplash() {
               <Path d="M12 1.5 14.7 9.3 22.5 12 14.7 14.7 12 22.5 9.3 14.7 1.5 12 9.3 9.3Z" fill="#fff" />
             </Svg>
           </LinearGradient>
-          <Text style={styles.wordmark}>Funtok</Text>
+          <Text allowFontScaling={false} style={styles.wordmark}>Funtok</Text>
         </View>
-        <Text style={styles.tagline}>Shorts · Fun · Chat</Text>
+        <Text allowFontScaling={false} style={styles.tagline}>Shorts · Fun · Chat</Text>
       </Animated.View>
       <View style={styles.loading}>
         <Animated.View style={[styles.spinner, { transform: [{ rotate }] }]} />
       </View>
       <View style={styles.footer}>
-        <Text style={styles.footerTitle}>From P&F company</Text>
-        <Text style={styles.footerTagline}>Explore. Share. Connect.</Text>
-        <Text style={styles.footerVersion}>v2.0</Text>
+        <Text allowFontScaling={false} style={styles.footerTitle}>From P&F company</Text>
+        <Text allowFontScaling={false} style={styles.footerTagline}>Explore. Share. Connect.</Text>
+        <Text allowFontScaling={false} style={styles.footerVersion}>v2.0</Text>
       </View>
     </Animated.View>
+    </>
   );
 }
 
