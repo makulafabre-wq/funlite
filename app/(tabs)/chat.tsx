@@ -17,6 +17,9 @@ import { hhmm } from '../../lib/status';
 import { Sheet, type SheetOption } from '../../components/Sheet';
 import { StatusRow } from '../../components/Statuses';
 import { Prompt } from '../../components/Prompt';
+import { PhotoViewer } from '../../components/PhotoViewer';
+import { openFileNatively } from '../../lib/media';
+import { EmojiPanel, LocationCard, VoicePlayer, VoiceRecorder, currentLocationText, parseLocation, pickDocument, uploadChatFile } from '../../components/ChatExtras';
 
 const PINK = '#FB2C5F';
 const FG = '#F8F8F8';
@@ -57,6 +60,7 @@ function presenceLine(c?: Conversation) {
 }
 function preview(m: Partial<Message> & { text?: string | null }) {
   const t = (m.text ?? '').replace(/^↪ [^\n]*\n/, '').trim();
+  if (t.startsWith('📍 Location\n')) return '📍 Location';
   if (t) return t;
   if (m.image_url) return '📷 Photo';
   if (m.audio_url) return '🎤 Voice message';
@@ -259,6 +263,8 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
   const [renaming, setRenaming] = useState(false);
   const [attach, setAttach] = useState(false);
   const [sending, setSending] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [note, setNote] = useState('');
   const [other, setOther] = useState<Conversation | undefined>(convo);
   const list = useRef<FlatList<Message | { day: string; id: string }>>(null);
@@ -354,6 +360,42 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
     finally { setSending(false); }
   };
 
+  const sendAttachment = async (kind: 'voice' | 'file' | 'location') => {
+    if (!supabase) return;
+    try {
+      if (kind === 'location') {
+        setSending(true);
+        const text = await currentLocationText();
+        if (!text) { setNote('Allow location to share where you are.'); return; }
+        const { error } = await supabase.from('messages').insert({ conversation_id: cid, sender_id: me, text });
+        if (error) throw error;
+        return;
+      }
+      if (kind === 'file') {
+        const f = await pickDocument();
+        if (!f) return;
+        setSending(true);
+        const path = await uploadChatFile(cid, me, f.uri, f.name, f.mime);
+        const { error } = await supabase.from('messages').insert({ conversation_id: cid, sender_id: me, text: '', file_url: path, file_name: f.name });
+        if (error) throw error;
+      }
+    } catch (e) {
+      setNote(e instanceof Error && e.message === 'too-big' ? 'Files can be up to 50 MB.' : isOffline(e) ? 'Files and locations need internet. Text messages can be sent offline.' : 'Not sent. Try again.');
+    } finally { setSending(false); }
+  };
+  const sendVoice = async (uri: string) => {
+    setRecording(false);
+    if (!supabase) return;
+    setSending(true);
+    try {
+      const path = await uploadChatFile(cid, me, uri, 'voice.m4a', 'audio/mp4');
+      signedCache.set(path, uri);
+      const { error } = await supabase.from('messages').insert({ conversation_id: cid, sender_id: me, text: '', audio_url: path });
+      if (error) throw error;
+    } catch (e) { setNote(isOffline(e) ? 'Voice notes need internet. Text messages can be sent offline.' : 'Voice note not sent. Try again.'); }
+    finally { setSending(false); }
+  };
+
   const cleared = prefs.cleared[cid];
   const shown = messages.filter((m) => !prefs.hidden.includes(m.id) && (!cleared || m.created_at > cleared));
   const rows = useMemo(() => {
@@ -404,38 +446,46 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
       {!!note && <Text allowFontScaling={false} style={styles.threadNote}>{note}</Text>}
       {blocked ? <Pressable style={styles.blocked} onPress={() => updatePrefs(me, (p) => ({ ...p, blocked: toggle(p.blocked, otherId) }))}><Text allowFontScaling={false} style={styles.blockedText}>You blocked {name}. Tap to unblock.</Text></Pressable> : <>
         {reply && <View style={styles.replyBar}><View style={styles.replyLine} /><View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.replyWho}>{reply.sender_id === me ? 'You' : name}</Text><Text allowFontScaling={false} numberOfLines={1} style={styles.replyText}>{preview(reply) || 'Attachment'}</Text></View><Pressable onPress={() => setReply(null)} hitSlop={10}><Feather name="x" size={18} color={MUTED} /></Pressable></View>}
-        <View style={styles.composer}>
+        {recording ? <View style={styles.composer}><VoiceRecorder onDone={(uri) => void sendVoice(uri)} onCancel={() => setRecording(false)} /></View> : <View style={styles.composer}>
           <View style={styles.inputWrap}>
-            <TextInput allowFontScaling={false} value={draft} onChangeText={onType} placeholder="Message" placeholderTextColor={MUTED} multiline style={styles.input} />
+            <Pressable hitSlop={8} onPress={() => setEmojiOpen((v) => !v)} accessibilityLabel="Emoji"><Feather name={emojiOpen ? 'type' : 'smile'} size={21} color={MUTED} /></Pressable>
+            <TextInput allowFontScaling={false} value={draft} onChangeText={onType} onFocus={() => setEmojiOpen(false)} placeholder="Message" placeholderTextColor={MUTED} multiline style={styles.input} />
             <Pressable hitSlop={8} onPress={() => setAttach(true)}>{sending ? <ActivityIndicator size="small" color={PINK} /> : <Feather name="paperclip" size={20} color={MUTED} />}</Pressable>
             {!draft && <Pressable hitSlop={8} onPress={() => void sendPhoto(true)}><Feather name="camera" size={20} color={MUTED} /></Pressable>}
           </View>
-          <Pressable style={[styles.sendButton, !draft.trim() && { opacity: 0.6 }]} onPress={() => void send()}><Feather name="send" size={20} color="#fff" /></Pressable>
-        </View>
+          {draft.trim() ? <Pressable style={styles.sendButton} onPress={() => void send()} accessibilityLabel="Send"><Feather name="send" size={20} color="#fff" /></Pressable>
+            : <Pressable style={styles.sendButton} onPress={() => { setEmojiOpen(false); setRecording(true); }} accessibilityLabel="Record voice note"><Feather name="mic" size={21} color="#fff" /></Pressable>}
+        </View>}
+        {emojiOpen && !recording && <EmojiPanel onPick={(e) => onType(draft + e)} />}
       </>}
     </KeyboardAvoidingView>
     <Sheet visible={!!menu} options={menu ? msgOptions(menu) : []} onClose={() => setMenu(null)} />
     <Sheet visible={chatMenu} title={name} options={chatOptions} onClose={() => setChatMenu(false)} />
     <Prompt visible={renaming} title="Contact name" initial={prefs.names[otherId] ?? ''} placeholder={other?.name} onClose={() => setRenaming(false)} onSubmit={(t) => updatePrefs(me, (p) => { const names = { ...p.names }; if (t) names[otherId] = t; else delete names[otherId]; return { ...p, names }; })} />
-    <Sheet visible={attach} title="Send" options={[{ label: 'Camera', icon: 'camera', onPress: () => void sendPhoto(true) }, { label: 'Photo from gallery', icon: 'image', onPress: () => void sendPhoto(false) }]} onClose={() => setAttach(false)} />
+    <Sheet visible={attach} title="Send" options={[{ label: 'Camera', icon: 'camera', onPress: () => void sendPhoto(true) }, { label: 'Photo from gallery', icon: 'image', onPress: () => void sendPhoto(false) }, { label: 'Document', icon: 'file-text', onPress: () => void sendAttachment('file') }, { label: 'Location', icon: 'map-pin', onPress: () => void sendAttachment('location') }, { label: 'Voice note', icon: 'mic', onPress: () => setRecording(true) }]} onClose={() => setAttach(false)} />
   </SafeAreaView>;
 }
 
 function Bubble({ m, mine, read, onLongPress }: { m: Message; mine: boolean; read: boolean; onLongPress: () => void }) {
   const img = useSigned(m.image_url);
   const file = useSigned(m.file_url);
+  const audio = useSigned(m.audio_url);
   const raw = m.text ?? '';
   const quoted = /^↪ ([^\n]*)\n/.exec(raw);
   const body = quoted ? raw.slice(quoted[0].length) : raw;
   const isStatusReply = quoted?.[1].startsWith('Status: ');
+  const place = parseLocation(body);
+  const [viewing, setViewing] = useState(false);
   return <Pressable onLongPress={onLongPress} delayLongPress={280} style={[styles.bubble, mine ? styles.mine : styles.theirs, !!m.image_url && { padding: 4 }]}>
     {quoted && <View style={styles.quote}><Text allowFontScaling={false} style={styles.quoteWho}>{isStatusReply ? 'Status' : 'Reply'}</Text><Text allowFontScaling={false} numberOfLines={2} style={styles.quoteText}>{isStatusReply ? quoted[1].slice(8) : quoted[1]}</Text></View>}
-    {!!m.image_url && (img ? <Pressable onPress={() => void Linking.openURL(img).catch(() => undefined)} onLongPress={onLongPress}><Image source={{ uri: img }} style={styles.photo} /></Pressable> : <View style={[styles.photo, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={MUTED} /></View>)}
-    {!!m.audio_url && <View style={styles.attachment}><Feather name="mic" size={16} color={FG} /><Text allowFontScaling={false} style={styles.message}>Voice message</Text></View>}
-    {!!m.file_url && <Pressable style={styles.attachment} onPress={() => file && void Linking.openURL(file)}><Feather name="file" size={16} color={FG} /><Text allowFontScaling={false} numberOfLines={1} style={styles.message}>{m.file_name || 'File'}</Text></Pressable>}
-    {!!m.video_share_id && <Pressable style={styles.attachment} onPress={() => router.navigate('/')}><Feather name="film" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.message}>Funtok video</Text></Pressable>}
+    {!!m.image_url && (img ? <Pressable onPress={() => setViewing(true)} onLongPress={onLongPress}><Image source={{ uri: img }} style={styles.photo} /></Pressable> : <View style={[styles.photo, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={MUTED} /></View>)}
+    {!!m.audio_url && <VoicePlayer uri={audio} mine={mine} />}
+    {!!m.file_url && <Pressable style={styles.attachment} onPress={() => file && void openFileNatively(file, m.file_name)}><Feather name="file" size={16} color={FG} /><Text allowFontScaling={false} numberOfLines={1} style={styles.message}>{m.file_name || 'File'}</Text></Pressable>}
+    {!!m.video_share_id && <Pressable style={styles.attachment} onPress={() => m.video_share_id && router.push({ pathname: '/video/[id]', params: { id: m.video_share_id } })} onLongPress={onLongPress}><Feather name="film" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.message}>Funtok video</Text></Pressable>}
+    {place && <LocationCard lat={place.lat} lng={place.lng} onLongPress={onLongPress} />}
+    {viewing && <PhotoViewer uri={img} onClose={() => setViewing(false)} />}
     <View style={[styles.bubbleFoot, !!m.image_url && !body && styles.photoFoot]}>
-      {!!body && <Text allowFontScaling={false} style={[styles.message, { flexShrink: 1 }]}>{body}</Text>}
+      {!!body && !place && <Text allowFontScaling={false} style={[styles.message, { flexShrink: 1 }]}>{body}</Text>}
       <View style={styles.meta}>
         <Text allowFontScaling={false} style={styles.metaTime}>{hhmm(new Date(m.created_at).getTime())}</Text>
         {mine && (m.pending ? <Feather name="clock" size={11} color="rgba(255,255,255,0.7)" /> : <Text allowFontScaling={false} style={[styles.ticks, read && { color: TICK_READ }]}>{read ? '✓✓' : '✓'}</Text>)}

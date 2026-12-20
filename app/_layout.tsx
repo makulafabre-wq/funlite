@@ -18,6 +18,7 @@ export default function RootLayout() {
       <Stack.Screen name="new-password" options={{ animation: 'fade' }} />
       <Stack.Screen name="upload" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="activity" />
+      <Stack.Screen name="video/[id]" options={{ animation: 'fade' }} />
       <Stack.Screen name="fire/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
     </Stack>
     <NotificationWatcher />
