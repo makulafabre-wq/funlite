@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { StatusBar } from 'expo-status-bar';
+import * as NavigationBar from 'expo-navigation-bar';
+import { Platform } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 
@@ -10,6 +12,17 @@ export function LaunchSplash() {
   const opacity = useRef(new Animated.Value(1)).current;
   const scale = useRef(new Animated.Value(0.94)).current;
   const rotation = useRef(new Animated.Value(0)).current;
+
+  // No time bar or navigation buttons while the splash shows; bring them back when it ends.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (visible) {
+      void NavigationBar.setBehaviorAsync('overlay-swipe').catch(() => undefined);
+      void NavigationBar.setVisibilityAsync('hidden').catch(() => undefined);
+    } else {
+      void NavigationBar.setVisibilityAsync('visible').catch(() => undefined);
+    }
+  }, [visible]);
 
   useEffect(() => {
     Animated.spring(scale, { toValue: 1, useNativeDriver: true, damping: 14, stiffness: 120 }).start();

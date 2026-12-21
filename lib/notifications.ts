@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { supabase } from './supabase';
 import { readCache, writeCache } from './offline';
 import { loadPrefs } from './chat-prefs';
+import { saveIncoming } from './messageCache';
 
 /**
  * Funtok notifications without Firebase. While the app is open or in the
@@ -140,6 +141,7 @@ export function NotificationWatcher() {
     const channel = client.channel(`notify-${me}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload) => {
         const m = payload.new as { id: string; sender_id: string; conversation_id: string; text: string | null; image_url?: string | null; audio_url?: string | null; file_url?: string | null; video_share_id?: string | null };
+        if (alive) void saveIncoming(client, [payload.new as never]); // keep it for offline, even before the chat is opened
         if (!alive || !allowed || m.sender_id === me) return;
         const prefs = await loadPrefs(me);
         if (prefs.muted.includes(m.sender_id) || prefs.blocked.includes(m.sender_id)) return;

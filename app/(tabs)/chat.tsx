@@ -1,3 +1,5 @@
+import { cachedStorageUrl } from '../../lib/imageCache';
+import { prefetchChats } from '../../lib/messageCache';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../../components/AppText';
@@ -78,11 +80,15 @@ function Avatar({ uri, name, size = 50, online = false }: { uri: string | null; 
 }
 
 const signedCache = new Map<string, string>();
-function useSigned(path?: string | null) {
+function useSigned(path?: string | null, keep = true) {
+  // Photos and voice notes are saved on the phone after the first load, so they show offline.
+  // Documents (up to 50 MB) are not, so they don't use up data until someone opens them.
   const [url, setUrl] = useState<string | null>(path && /^https?:|^file:/.test(path) ? path : signedCache.get(path ?? '') ?? null);
   useEffect(() => {
     if (!path || url || !supabase) return;
-    void supabase.storage.from('chat-media').createSignedUrl(path, 3600).then(({ data }) => { if (data?.signedUrl) { signedCache.set(path, data.signedUrl); setUrl(data.signedUrl); } });
+    const client = supabase;
+    const get = keep ? cachedStorageUrl(client, 'chat-media', path, 3600) : client.storage.from('chat-media').createSignedUrl(path, 3600).then(({ data }) => data?.signedUrl ?? null);
+    void get.then((u) => { if (u) { signedCache.set(path, u); setUrl(u); } });
   }, [path]);
   return url;
 }
@@ -132,7 +138,8 @@ export default function ChatScreen() {
       return { id: c.id, last_message: c.last_message ?? '', last_at: c.last_at ?? '', other_id: other?.user_id ?? '', name: p?.chat_display_name || p?.display_name || p?.username || 'Funtok friend', username: p?.username ?? '', avatar: other ? avatars[other.user_id] ?? null : null, unread: mine?.unread ?? 0, otherReadAt: other?.last_read_at ?? null, otherTypingAt: other?.typing_at ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null };
     }).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''));
     setConversations(list);
-    writeCache(`chats2:${me}`, list.map((c) => ({ ...c, avatar: c.avatar && c.avatar.startsWith('http') ? c.avatar : null })));
+    writeCache(`chats2:${me}`, list.map((c) => ({ ...c, avatar: c.avatar && /^(https?|file):/.test(c.avatar) ? c.avatar : null })));
+    void prefetchChats(client, ids).catch(() => undefined); // every chat readable offline
   }, [me]);
 
   useEffect(() => {
@@ -468,7 +475,7 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
 
 function Bubble({ m, mine, read, onLongPress }: { m: Message; mine: boolean; read: boolean; onLongPress: () => void }) {
   const img = useSigned(m.image_url);
-  const file = useSigned(m.file_url);
+  const file = useSigned(m.file_url, false);
   const audio = useSigned(m.audio_url);
   const raw = m.text ?? '';
   const quoted = /^↪ ([^\n]*)\n/.exec(raw);

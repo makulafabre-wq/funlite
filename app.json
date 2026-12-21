@@ -78,7 +78,8 @@
         {
           "locationWhenInUsePermission": "Allow Funtok to share your location in chat."
         }
-      ]
+      ],
+      "./plugins/withFullscreenSplash"
     ],
     "ios": {
       "supportsTablet": false,

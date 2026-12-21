@@ -72,6 +72,14 @@ export function StatusRow({ me, myName, myAvatar, people }: { me: string; myName
         <Pressable onPress={() => setAdding(true)} hitSlop={8} style={styles.plus}>{posting ? <ActivityIndicator size={10} color="#fff" /> : <Feather name="plus" size={13} color="#fff" />}</Pressable>
         <Text allowFontScaling={false} numberOfLines={1} style={styles.label}>My status</Text>
       </Pressable>
+      {ordered.length === 0 && <View style={styles.invite}>
+        <Text allowFontScaling={false} style={styles.inviteTitle}>{mine.length ? 'No updates from friends yet' : 'Share a moment'}</Text>
+        <Text allowFontScaling={false} style={styles.inviteSub}>{mine.length ? 'Their statuses will show here' : 'Disappears after 24 hours'}</Text>
+        <View style={styles.inviteButtons}>
+          <Pressable onPress={() => setAdding(true)} style={[styles.inviteButton, styles.invitePhoto]} accessibilityLabel="Add a photo status"><Feather name="camera" size={13} color="#fff" /><Text allowFontScaling={false} style={styles.inviteButtonText}>Photo</Text></Pressable>
+          <Pressable onPress={() => setWriting(true)} style={[styles.inviteButton, styles.inviteText]} accessibilityLabel="Add a text status"><Feather name="type" size={13} color="#fff" /><Text allowFontScaling={false} style={styles.inviteButtonText}>Text</Text></Pressable>
+        </View>
+      </View>}
       {ordered.map((p) => <Pressable key={p.id} style={styles.item} onPress={() => setViewing(p.id)}>
         <View style={[styles.ring, unseen(p.id) ? styles.ringNew : styles.ringSeen]}><Avatar uri={p.avatar} name={p.name} size={54} /></View>
         <Text allowFontScaling={false} numberOfLines={1} style={[styles.label, unseen(p.id) && { color: '#F8F8F8' }]}>{p.name}</Text>
@@ -220,6 +228,14 @@ const styles = StyleSheet.create({
   ringNone: { borderWidth: 1, borderColor: 'transparent' },
   plus: { position: 'absolute', top: 42, right: 0, width: 22, height: 22, borderRadius: 11, backgroundColor: PINK, borderWidth: 2, borderColor: '#000', alignItems: 'center', justifyContent: 'center' },
   label: { color: '#97989F', fontSize: 11, maxWidth: 64 },
+  invite: { width: 236, height: 82, borderRadius: 16, backgroundColor: '#1C282E', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 14, paddingVertical: 10, justifyContent: 'space-between' },
+  inviteTitle: { color: '#F8F8F8', fontSize: 14, fontWeight: '700', fontFamily: 'display' },
+  inviteSub: { color: '#97989F', fontSize: 11, marginTop: -2 },
+  inviteButtons: { flexDirection: 'row', gap: 8 },
+  inviteButton: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 12, borderRadius: 13 },
+  invitePhoto: { backgroundColor: PINK },
+  inviteText: { backgroundColor: '#045B48' },
+  inviteButtonText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   composer: { flex: 1, paddingHorizontal: 18 },
   composerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   palette: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.2)', alignItems: 'center', justifyContent: 'center' },

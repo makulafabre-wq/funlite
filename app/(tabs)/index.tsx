@@ -3,7 +3,8 @@ import { ActivityIndicator, Animated, Easing, FlatList, Image, Modal, Pressable,
 import { Text, TextInput } from '../../components/AppText';
 import { useIsFocused } from '@react-navigation/native';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
+import { FlameIcon, HeartIcon } from '../../components/ColorIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -150,7 +151,7 @@ function VideoCard({ item, active, height, userId, muted, onToggleMute }: { item
         {userId !== item.user_id && !following && <Pressable onPress={() => void toggleFollow()} accessibilityLabel={`Follow ${username}`} style={styles.followPlus}><Feather name="plus" size={14} color="#fff" /></Pressable>}
       </View>
       <Pressable onPress={() => void toggleLike()} style={styles.action} accessibilityLabel="Like">
-        {liked ? <MaterialCommunityIcons name="heart" size={32} color={C.primary} /> : <Feather name="heart" size={30} color={C.fg} />}
+        {liked ? <HeartIcon size={32} color={C.primary} fill={C.primary} /> : <HeartIcon size={30} color={C.fg} />}
         <T style={styles.actionLabel}>{formatCount(likes)}</T>
       </Pressable>
       <Pressable onPress={openComments} style={styles.action} accessibilityLabel="Comments">
@@ -273,9 +274,9 @@ export default function FeedScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
           {tabs.map((t) => <Pressable key={t.id} onPress={() => { setTab(t.id); setActive(0); }} style={styles.tab}>
             <View style={styles.tabInner}>
-              {t.id === 'fire' && <MaterialCommunityIcons name="fire" size={14} color={C.primary} />}
+              {t.id === 'fire' && <FlameIcon size={14} color={C.primary} />}
               <T numberOfLines={1} style={[styles.tabText, t.id === tab && styles.tabSelected]}>{t.title}</T>
-              {t.id === 'trending' && <MaterialCommunityIcons name="fire" size={14} color={C.primary} />}
+              {t.id === 'trending' && <FlameIcon size={14} color={C.primary} />}
             </View>
             {t.id === tab && <View style={styles.underline} />}
           </Pressable>)}

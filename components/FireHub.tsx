@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { FlameIcon, ShuffleIcon, UsersIcon } from './ColorIcons';
 import { useEffect, useState } from 'react';
 import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
@@ -72,7 +73,7 @@ export function FireHub({ userId }: { userId?: string }) {
   return (
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.heading}>
-        <MaterialCommunityIcons name="fire" size={25} color={PINK} />
+        <FlameIcon size={25} color={PINK} />
         <Text allowFontScaling={false} style={styles.title}>Fire Live</Text>
       </View>
       <View style={styles.cards}>
@@ -82,13 +83,13 @@ export function FireHub({ userId }: { userId?: string }) {
           {joining === 'battle' ? <ActivityIndicator color="#fff" style={{ alignSelf: 'flex-start' }} /> : <Text allowFontScaling={false} style={styles.cardSubtitle}>3-minute battle</Text>}
         </Pressable>
         <Pressable disabled={!!joining} onPress={() => void join('random')} style={[styles.card, !!joining && styles.dim]}>
-          <MaterialCommunityIcons name="shuffle-variant" size={25} color={PINK} />
+          <ShuffleIcon size={25} color={PINK} />
           <Text allowFontScaling={false} style={styles.cardTitle}>Random Live</Text>
           {joining === 'random' ? <ActivityIndicator color={PINK} style={{ alignSelf: 'flex-start' }} /> : <Text allowFontScaling={false} style={styles.cardSubtitle}>Meet someone new</Text>}
         </Pressable>
       </View>
       <View style={styles.groupCard}>
-        <View style={styles.groupIcon}><MaterialCommunityIcons name="account-group-outline" size={25} color="#c7a2ff" /></View>
+        <View style={styles.groupIcon}><UsersIcon size={25} color="#c7a2ff" /></View>
         <View style={styles.groupCopy}>
           <Text allowFontScaling={false} style={styles.cardTitle}>Group Live</Text>
           <Text allowFontScaling={false} style={styles.cardSubtitle}>Coming soon in the app</Text>
