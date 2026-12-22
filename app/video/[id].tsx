@@ -1,74 +1,138 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { Text } from '../../components/AppText';
 import { supabase } from '../../lib/supabase';
-import { videoUrl } from '../../lib/feed';
+import { videoUrl, type FeedVideo } from '../../lib/feed';
+import { getFeedSession } from '../../lib/feedSession';
+import { useVideoActions } from '../../lib/videoActions';
+import { ActionRow, CommentsSheet, PostInfo } from '../../components/VideoPost';
+import { rememberWatched } from '../../lib/offline';
+import { recordWatch } from '../../lib/watch';
 
 const CDN = 'https://vz-e91c29a7-705.b-cdn.net';
-type Item = { bunny_video_id: string; caption?: string | null };
+const select = '*, profiles(username, display_name, avatar_url)';
 
-/** Plays a Funtok video inside the app. With `user`, swipe up/down through that person's videos. */
+/**
+ * Full-screen Funtok player. Swipe up/down for the next video.
+ * Tap = pause/play. Double tap = hide or show the words and buttons, to watch the plain video.
+ */
 export default function VideoScreen() {
-  const { id, user } = useLocalSearchParams<{ id: string; user?: string }>();
+  const { id, user, from, index } = useLocalSearchParams<{ id: string; user?: string; from?: string; index?: string }>();
   const { height, width } = useWindowDimensions();
-  const [items, setItems] = useState<Item[]>([{ bunny_video_id: id }]);
-  const [active, setActive] = useState(0);
+  const fromFeed = from === 'feed' && getFeedSession().length > 0;
+  const [items, setItems] = useState<FeedVideo[]>(() => (fromFeed ? getFeedSession() : []));
+  const [active, setActive] = useState(() => (fromFeed ? Math.min(Number(index) || 0, getFeedSession().length - 1) : 0));
+  const [userId, setUserId] = useState<string>();
+  const [clean, setClean] = useState(false);
+  const [muted, setMuted] = useState(false);
 
+  useEffect(() => { void supabase?.auth.getSession().then(({ data }) => setUserId(data.session?.user.id)); }, []);
   useEffect(() => {
-    if (!supabase || !id) return;
+    if (fromFeed || !supabase || !id) return;
     let alive = true;
     void (async () => {
       const q = user
-        ? supabase.from('videos').select('bunny_video_id,caption').eq('user_id', user).order('created_at', { ascending: false }).limit(60)
-        : supabase.from('videos').select('bunny_video_id,caption').eq('bunny_video_id', id).limit(1);
+        ? supabase.from('videos').select(select).eq('user_id', user).order('created_at', { ascending: false }).limit(60)
+        : supabase.from('videos').select(select).eq('bunny_video_id', id).limit(1);
       const { data } = await q;
       if (!alive || !data?.length) return;
-      const list = data as Item[];
-      const start = Math.max(0, list.findIndex((v) => v.bunny_video_id === id));
-      setItems(list); setActive(start);
+      const list = data as unknown as FeedVideo[];
+      setActive(Math.max(0, list.findIndex((v) => v.bunny_video_id === id)));
+      setItems(list);
     })();
     return () => { alive = false; };
-  }, [id, user]);
+  }, [id, user, fromFeed]);
+  useEffect(() => { if (items[active]) void rememberWatched(items[active]); }, [active, items]);
 
   return <View style={styles.page}>
-    <FlatList
-      key={items.length}
-      data={items}
-      keyExtractor={(v, i) => `${v.bunny_video_id}:${i}`}
-      pagingEnabled
-      showsVerticalScrollIndicator={false}
-      initialScrollIndex={Math.min(active, items.length - 1)}
-      getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
-      onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.y / height))}
-      renderItem={({ item, index }) => <Clip item={item} active={index === active} height={height} width={width} />}
-    />
-    <SafeAreaView edges={['top']} style={styles.bar}>
-      <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Back"><Feather name="chevron-left" size={30} color="#F8F8F8" /></Pressable>
-    </SafeAreaView>
+    {items.length === 0
+      ? <View style={{ height, width }}><Image source={{ uri: `${CDN}/${id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /><ActivityIndicator color="#FB2C5F" style={StyleSheet.absoluteFill} /></View>
+      : <FlatList
+          key={items.length}
+          data={items}
+          keyExtractor={(v) => v.id}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          initialScrollIndex={Math.min(active, items.length - 1)}
+          getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })}
+          windowSize={3} initialNumToRender={1} maxToRenderPerBatch={2}
+          onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.y / height))}
+          renderItem={({ item, index: i }) => <Clip item={item} onHide={() => setItems((list) => list.filter((v) => v.id !== item.id))} active={i === active} near={Math.abs(i - active) <= 1} height={height} width={width} userId={userId} clean={clean} onToggleClean={() => setClean((c) => !c)} muted={muted} />}
+        />}
+    {!clean && <SafeAreaView edges={['top']} style={styles.bar} pointerEvents="box-none">
+      <Pressable onPress={() => router.back()} hitSlop={12} style={styles.round} accessibilityLabel="Back"><Feather name="chevron-left" size={24} color="#F8F8F8" /></Pressable>
+      <Pressable onPress={() => setMuted((m) => !m)} hitSlop={12} style={styles.round} accessibilityLabel={muted ? 'Turn sound on' : 'Turn sound off'}><Feather name={muted ? 'volume-x' : 'volume-2'} size={18} color="#F8F8F8" /></Pressable>
+    </SafeAreaView>}
   </View>;
 }
 
-function Clip({ item, active, height, width }: { item: Item; active: boolean; height: number; width: number }) {
+function Clip({ item, active, near, height, width, userId, clean, onToggleClean, muted, onHide }: { item: FeedVideo; onHide: () => void; active: boolean; near: boolean; height: number; width: number; userId?: string; clean: boolean; onToggleClean: () => void; muted: boolean }) {
+  const insets = useSafeAreaInsets();
+  const a = useVideoActions(item, userId);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
-  const player = useVideoPlayer({ uri: videoUrl(item.bunny_video_id), useCaching: true }, (p) => { p.loop = true; });
-  useEffect(() => { if (active && !paused) player.play(); else player.pause(); }, [active, paused, player]);
-  return <Pressable style={{ height, width }} onPress={() => setPaused((v) => !v)}>
+  const lastTap = useRef(0);
+  const single = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (single.current) clearTimeout(single.current); }, []);
+  useEffect(() => { if (!active) setPaused(false); }, [active]);
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const duration = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!active) return;
+    const started = Date.now();
+    return () => {
+      try { duration.current = playerRef.current?.duration || duration.current; } catch { /* player closed */ }
+      recordWatch(item, (Date.now() - started) / 1000, duration.current);
+    };
+  }, [active, item.id]);
+
+  const onTap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      // Double tap: hide or show everything on top of the video.
+      if (single.current) clearTimeout(single.current);
+      single.current = null; lastTap.current = 0;
+      onToggleClean();
+      return;
+    }
+    lastTap.current = now;
+    single.current = setTimeout(() => { single.current = null; setPaused((p) => !p); }, 280);
+  };
+
+  return <View style={{ height, width, backgroundColor: '#000' }}>
     {!ready && <Image source={{ uri: `${CDN}/${item.bunny_video_id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-    <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} onFirstFrameRender={() => setReady(true)} />
+    {near && <ClipPlayer id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
     {!ready && active && <ActivityIndicator color="#FB2C5F" style={StyleSheet.absoluteFill} />}
-    {paused && <View style={styles.center}><Feather name="play" size={56} color="rgba(255,255,255,0.85)" /></View>}
-    {!!item.caption && <Text allowFontScaling={false} numberOfLines={3} style={styles.caption}>{item.caption}</Text>}
-  </Pressable>;
+    <Pressable style={StyleSheet.absoluteFill} onPress={onTap} accessibilityLabel="Tap to pause, double tap to hide buttons" />
+    {paused && <View pointerEvents="none" style={styles.center}><Feather name="play" size={56} color="rgba(255,255,255,0.85)" /></View>}
+    {!clean && <LinearGradient pointerEvents="box-none" colors={['transparent', 'rgba(0,0,0,0.85)']} style={[styles.bottom, { paddingBottom: 16 + insets.bottom }]}>
+      <PostInfo item={item} userId={userId} a={a} onDark />
+      <View style={styles.divider} />
+      <ActionRow item={item} userId={userId} a={a} onComments={() => setCommentsOpen(true)} onHide={onHide} />
+    </LinearGradient>}
+    <CommentsSheet item={item} userId={userId} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
+  </View>;
+}
+
+function ClipPlayer({ id, playing, muted, onReady, playerRef }: { id: string; playing: boolean; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null } }) {
+  const player = useVideoPlayer({ uri: videoUrl(id), useCaching: true }, (p) => { p.loop = true; });
+  useEffect(() => { playerRef.current = player; return () => { playerRef.current = null; }; }, [player]);
+  useEffect(() => { if (playing) player.play(); else player.pause(); }, [playing, player]);
+  useEffect(() => { player.muted = muted; }, [muted, player]);
+  return <VideoView pointerEvents="none" player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} onFirstFrameRender={onReady} />;
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000' },
-  bar: { position: 'absolute', top: 0, left: 0, paddingHorizontal: 10, paddingTop: 6 },
+  bar: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 12, paddingTop: 6, flexDirection: 'row', justifyContent: 'space-between' },
+  round: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  caption: { position: 'absolute', left: 14, right: 70, bottom: 40, color: '#F8F8F8', fontSize: 14, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingTop: 60, gap: 12 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.18)' },
 });
