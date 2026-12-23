@@ -56,7 +56,7 @@ export default function ActivityScreen() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={PINK} colors={[PINK]} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-        ListEmptyComponent={<View style={styles.empty}><Feather name="bell" size={34} color="#97989F" /><Text allowFontScaling={false} style={styles.emptyTitle}>No activity yet</Text><Text allowFontScaling={false} style={styles.emptyText}>New crew members, Big ups and talks on your videos show up here.</Text></View>}
+        ListEmptyComponent={<View style={styles.empty}><Feather name="bell" size={34} color="#97989F" /><Text allowFontScaling={false} style={styles.emptyTitle}>No activity yet</Text><Text allowFontScaling={false} style={styles.emptyText}>New followers, Big ups and talks on your videos show up here.</Text></View>}
         renderItem={({ item }) => <Pressable style={styles.row} android_ripple={{ color: 'rgba(255,255,255,0.06)' }} onPress={() => router.push({ pathname: '/profile/[id]', params: { id: item.actorId } })}>
           <View style={styles.avatar}><Text allowFontScaling={false} style={styles.avatarText}>{item.actorName.slice(0, 1).toUpperCase()}</Text><View style={styles.badge}><Feather name={ICONS[item.type]} size={11} color="#fff" /></View></View>
           <Text allowFontScaling={false} style={styles.text} numberOfLines={2}><Text style={styles.name}>{item.actorName}</Text> {item.text}</Text>

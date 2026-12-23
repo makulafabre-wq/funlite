@@ -54,7 +54,7 @@ export default function SoundScreen() {
       </LinearGradient>
       <View style={{ flex: 1, gap: 4 }}>
         <Text allowFontScaling={false} numberOfLines={2} style={styles.name}>{name}</Text>
-        <Text allowFontScaling={false} style={styles.meta}>{videos.length} {videos.length === 1 ? 'video' : 'videos'} · {formatCount(eyes)} eyes</Text>
+        <Text allowFontScaling={false} style={styles.meta}>{videos.length} {videos.length === 1 ? 'video' : 'videos'} · {formatCount(eyes)} views</Text>
         <Pressable onPress={() => router.push('/upload')} style={styles.use} accessibilityLabel="Make a video">
           <Feather name="plus" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.useText}>Make a video</Text>
         </Pressable>

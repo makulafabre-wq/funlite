@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { FlatList, Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,9 @@ import { useVideoActions } from '../../lib/videoActions';
 import { ActionRow, CommentsSheet, PostInfo } from '../../components/VideoPost';
 import { rememberWatched } from '../../lib/offline';
 import { recordWatch } from '../../lib/watch';
+import { CometLoader } from '../../components/CometLoader';
+import { ProgressLine } from '../../components/ProgressLine';
+import { usePlayback } from '../../lib/playback';
 
 const CDN = 'https://vz-e91c29a7-705.b-cdn.net';
 const select = '*, profiles(username, display_name, avatar_url)';
@@ -51,7 +54,7 @@ export default function VideoScreen() {
 
   return <View style={styles.page}>
     {items.length === 0
-      ? <View style={{ height, width }}><Image source={{ uri: `${CDN}/${id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /><ActivityIndicator color="#FB2C5F" style={StyleSheet.absoluteFill} /></View>
+      ? <View style={{ height, width }}><Image source={{ uri: `${CDN}/${id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /><View style={styles.center}><CometLoader /></View></View>
       : <FlatList
           key={items.length}
           data={items}
@@ -82,6 +85,8 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
   useEffect(() => () => { if (single.current) clearTimeout(single.current); }, []);
   useEffect(() => { if (!active) setPaused(false); }, [active]);
   const playerRef = useRef<VideoPlayer | null>(null);
+  const [player, setPlayer] = useState<VideoPlayer | null>(null);
+  const { progress, buffering } = usePlayback(player);
   const duration = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!active) return;
@@ -107,8 +112,8 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
 
   return <View style={{ height, width, backgroundColor: '#000' }}>
     {!ready && <Image source={{ uri: `${CDN}/${item.bunny_video_id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-    {near && <ClipPlayer id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
-    {!ready && active && <ActivityIndicator color="#FB2C5F" style={StyleSheet.absoluteFill} />}
+    {near && <ClipPlayer id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
+    {active && (!ready || (buffering && !paused)) && <View pointerEvents="none" style={styles.center}><CometLoader /></View>}
     <Pressable style={StyleSheet.absoluteFill} onPress={onTap} accessibilityLabel="Tap to pause, double tap to hide buttons" />
     {paused && <View pointerEvents="none" style={styles.center}><Feather name="play" size={56} color="rgba(255,255,255,0.85)" /></View>}
     {!clean && <LinearGradient pointerEvents="box-none" colors={['transparent', 'rgba(0,0,0,0.85)']} style={[styles.bottom, { paddingBottom: 16 + insets.bottom }]}>
@@ -116,13 +121,14 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
       <View style={styles.divider} />
       <ActionRow item={item} userId={userId} a={a} onComments={() => setCommentsOpen(true)} onHide={onHide} />
     </LinearGradient>}
+    {active && <ProgressLine progress={progress} style={{ bottom: insets.bottom }} />}
     <CommentsSheet item={item} userId={userId} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
   </View>;
 }
 
-function ClipPlayer({ id, playing, muted, onReady, playerRef }: { id: string; playing: boolean; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null } }) {
+function ClipPlayer({ id, playing, muted, onReady, playerRef, onPlayer }: { id: string; playing: boolean; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null }; onPlayer: (p: VideoPlayer | null) => void }) {
   const player = useVideoPlayer({ uri: videoUrl(id), useCaching: true }, (p) => { p.loop = true; });
-  useEffect(() => { playerRef.current = player; return () => { playerRef.current = null; }; }, [player]);
+  useEffect(() => { playerRef.current = player; onPlayer(player); return () => { playerRef.current = null; onPlayer(null); }; }, [player]);
   useEffect(() => { if (playing) player.play(); else player.pause(); }, [playing, player]);
   useEffect(() => { player.muted = muted; }, [muted, player]);
   return <VideoView pointerEvents="none" player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} onFirstFrameRender={onReady} />;

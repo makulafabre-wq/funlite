@@ -102,11 +102,11 @@ export function PostInfo({ item, userId, a, onDark }: { item: FeedVideo; userId?
         <Avatar path={item.profiles?.avatar_url} name={username} size={36} />
         <View style={{ flexShrink: 1 }}>
           <Text allowFontScaling={false} numberOfLines={1} style={[styles.creator, shadow]}>@{username}</Text>
-          <View style={styles.eyesRow}><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} eyes</Text></View>
+          <View style={styles.eyesRow}><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} views</Text></View>
         </View>
       </Pressable>
-      {userId !== item.user_id && <Pressable onPress={() => void a.toggleFollow()} style={[styles.follow, a.following && styles.following]} accessibilityLabel={a.following ? `Leave ${username}'s crew` : `Join ${username}'s crew`}>
-        <Text allowFontScaling={false} style={[styles.followText, a.following && { color: P.muted }]}>{a.following ? 'In crew' : 'Join crew'}</Text>
+      {userId !== item.user_id && <Pressable onPress={() => void a.toggleFollow()} style={[styles.follow, a.following && styles.following]} accessibilityLabel={a.following ? `Unfollow ${username}` : `Follow ${username}`}>
+        <Text allowFontScaling={false} style={[styles.followText, a.following && { color: P.muted }]}>{a.following ? 'Following' : 'Follow'}</Text>
       </Pressable>}
     </View>
     {!!words && <Text allowFontScaling={false} numberOfLines={onDark ? 2 : 3} style={[styles.caption, shadow]}>{words}</Text>}
