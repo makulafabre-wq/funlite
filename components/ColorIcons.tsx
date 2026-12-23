@@ -1,4 +1,4 @@
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 /**
  * Coloured icons drawn as pictures (SVG) instead of font letters.
@@ -50,5 +50,22 @@ export function GlowIcon({ size = 24, color, fill = 'none', strokeWidth = 2 }: P
   return <Svg {...base(size, color, 'none', strokeWidth)}>
     <Circle cx={12} cy={12} r={4.2} fill={fill} />
     <Path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
+  </Svg>;
+}
+
+/**
+ * Funtok "Big up": a solid raised fist. White normally, orange once you give a Big up.
+ * `gap` is the thin line between fingers; it matches the dark card behind it.
+ */
+export function FistIcon({ size = 24, color, gap = '#0D0D0F' }: { size?: number; color: string; gap?: string }) {
+  return <Svg width={size} height={size} viewBox="0 0 24 24">
+    <Rect x={5.2} y={5.4} width={3.6} height={7} rx={1.8} fill={color} />
+    <Rect x={8.8} y={4.6} width={3.6} height={7.6} rx={1.8} fill={color} />
+    <Rect x={12.4} y={4.9} width={3.6} height={7.3} rx={1.8} fill={color} />
+    <Rect x={16} y={6} width={3.2} height={6.4} rx={1.6} fill={color} />
+    <Rect x={5.2} y={9} width={14} height={8.6} rx={3} fill={color} />
+    <Rect x={8.2} y={16.4} width={8.6} height={4.4} rx={1} fill={color} />
+    <Path d="M8.8 6.6v4.6M12.4 6v4.8M16 6.6v4.6" stroke={gap} strokeWidth={0.9} strokeLinecap="round" fill="none" />
+    <Rect x={3.9} y={11.4} width={9.8} height={3.6} rx={1.8} fill={color} stroke={gap} strokeWidth={0.9} />
   </Svg>;
 }

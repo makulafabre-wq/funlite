@@ -83,7 +83,7 @@ export async function fetchActivity(me: string, since: string, limit = 50): Prom
   ]);
   const items: ActivityItem[] = [
     ...(follows.data ?? []).map((f) => ({ id: `f:${f.follower_id}:${f.created_at}`, type: 'follow' as const, actorId: f.follower_id, actorName: name(f.follower_id), text: 'joined your crew', at: f.created_at })),
-    ...(likes.data ?? []).map((l) => ({ id: `l:${l.user_id}:${l.video_id}`, type: 'like' as const, actorId: l.user_id, actorName: name(l.user_id), text: 'glowed your video', at: l.created_at })),
+    ...(likes.data ?? []).map((l) => ({ id: `l:${l.user_id}:${l.video_id}`, type: 'like' as const, actorId: l.user_id, actorName: name(l.user_id), text: 'gave your video a Big up', at: l.created_at })),
     ...(comments.data ?? []).map((c) => ({ id: `c:${c.id}`, type: 'comment' as const, actorId: c.user_id, actorName: name(c.user_id), text: `talked: ${c.text}`, at: c.created_at })),
   ];
   return items.sort((a, b) => b.at.localeCompare(a.at));
@@ -168,7 +168,7 @@ export function NotificationWatcher() {
         for (const item of items.reverse()) await show(item.actorName, item.text, { screen: 'activity' }, 'activity');
       } else {
         const people = [...new Set(items.map((i) => i.actorName))];
-        await show('Funtok', `${people.slice(0, 2).join(', ')}${people.length > 2 ? ` and ${people.length - 2} more` : ''} — ${items.length} new crew, glows and talks`, { screen: 'activity' }, 'activity');
+        await show('Funtok', `${people.slice(0, 2).join(', ')}${people.length > 2 ? ` and ${people.length - 2} more` : ''} — ${items.length} new crew, Big ups and talks`, { screen: 'activity' }, 'activity');
       }
     };
     // Online / last seen for Chat, like the web app.

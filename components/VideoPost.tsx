@@ -4,7 +4,8 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Text, TextInput } from './AppText';
-import { GlowIcon } from './ColorIcons';
+import { FistIcon } from './ColorIcons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Sheet } from './Sheet';
 import { supabase } from '../lib/supabase';
 import { avatarUrl } from '../lib/avatar';
@@ -40,8 +41,42 @@ function splitCaption(text: string) {
   return { words, tags };
 }
 
-/** Glow colour: white until you tap, then orange. */
+/** Big up colour: white until you tap, then orange. */
 const GLOW = '#FF8A1F';
+
+/**
+ * One-time hint "Tap 👊 to give a Big up". Shown once on this phone, above the first
+ * video's Big up button only (many cards are on screen, so the first one to ask wins).
+ */
+const HINT_KEY = 'funtok.bigUpHint.v1';
+let hintOwner: string | null = null;
+let hintDone: boolean | null = null;
+async function claimHint(id: string) {
+  if (hintOwner && hintOwner !== id) return false;
+  if (hintDone === null) hintDone = (await AsyncStorage.getItem(HINT_KEY).catch(() => '1')) === '1';
+  if (hintDone || (hintOwner && hintOwner !== id)) return false;
+  hintOwner = id;
+  return true;
+}
+function finishHint() {
+  hintDone = true;
+  void AsyncStorage.setItem(HINT_KEY, '1').catch(() => undefined);
+}
+
+function BigUpHint({ onClose }: { onClose: () => void }) {
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+    const t = setTimeout(onClose, 7000);
+    return () => clearTimeout(t);
+  }, []);
+  return <Animated.View style={[styles.hint, { opacity: fade }]}>
+    <Pressable onPress={onClose} style={styles.hintBubble} accessibilityLabel="Tap the fist to give a Big up. Tap to close.">
+      <Text allowFontScaling={false} style={styles.hintText}>Tap 👊 to give a Big up</Text>
+    </Pressable>
+    <View style={styles.hintArrow} />
+  </Animated.View>;
+}
 
 type Actions = ReturnType<typeof useVideoActions>;
 
@@ -82,20 +117,29 @@ export function PostInfo({ item, userId, a, onDark }: { item: FeedVideo; userId?
   </View>;
 }
 
-/** Glow · Talk · Pass · Keep, a ••• menu, and Chat to message the creator. */
+/** Big up · Talk · Pass · Keep, a ••• menu, and Chat to message the creator. */
 export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedVideo; userId?: string; a: Actions; onComments: () => void; onHide?: () => void }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const pop = useRef(new Animated.Value(1)).current;
+  const [hint, setHint] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void claimHint(item.id).then((ok) => { if (alive && ok) setHint(true); });
+    return () => { alive = false; };
+  }, [item.id]);
+  const closeHint = () => { if (hint) { setHint(false); finishHint(); } };
   const glow = () => {
+    closeHint();
     if (!a.liked) Animated.sequence([Animated.timing(pop, { toValue: 1.35, duration: 110, useNativeDriver: true }), Animated.spring(pop, { toValue: 1, friction: 4, useNativeDriver: true })]).start();
     void a.toggleLike();
   };
   const word = (n: number | null | undefined, w: string) => (n ? formatCount(n) : w);
   return <View style={styles.actions}>
-    <Pressable onPress={glow} style={styles.action} hitSlop={6} accessibilityLabel={a.liked ? 'Remove glow' : 'Glow'}>
-      <Animated.View style={{ transform: [{ scale: pop }] }}><GlowIcon size={25} color={a.liked ? GLOW : P.fg} fill={a.liked ? GLOW : P.fg} /></Animated.View>
-      <Text allowFontScaling={false} style={[styles.count, a.liked && { color: GLOW }]}>{word(a.likes, 'Glow')}</Text>
+    {hint && <BigUpHint onClose={closeHint} />}
+    <Pressable onPress={glow} style={styles.action} hitSlop={6} accessibilityLabel={a.liked ? 'Take back your Big up' : 'Give a Big up'}>
+      <Animated.View style={{ transform: [{ scale: pop }] }}><FistIcon size={25} color={a.liked ? GLOW : P.fg} /></Animated.View>
+      <Text allowFontScaling={false} style={[styles.count, a.liked && { color: GLOW }]}>{word(a.likes, 'Big up')}</Text>
     </Pressable>
     <Pressable onPress={onComments} style={styles.action} hitSlop={6} accessibilityLabel="Talk">
       <Feather name="message-circle" size={21} color={P.fg} />
@@ -175,6 +219,10 @@ const styles = StyleSheet.create({
   caption: { color: P.fg, fontSize: 15, lineHeight: 20, marginTop: 2 },
   tags: { color: P.muted, fontSize: 13 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  hint: { position: 'absolute', left: -4, bottom: '100%', marginBottom: 8, zIndex: 20, elevation: 20, alignItems: 'flex-start' },
+  hintBubble: { backgroundColor: '#FF8A1F', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7 },
+  hintText: { color: '#1A0E00', fontFamily: 'body', fontWeight: '700', fontSize: 13 },
+  hintArrow: { marginLeft: 14, width: 0, height: 0, borderLeftWidth: 7, borderRightWidth: 7, borderTopWidth: 7, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: '#FF8A1F' },
   action: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   count: { color: P.fg, fontSize: 14, fontWeight: '600' },
   eyesRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
