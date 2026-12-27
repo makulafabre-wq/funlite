@@ -8,6 +8,7 @@ import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { Text } from '../../components/AppText';
 import { supabase } from '../../lib/supabase';
 import { videoUrl, type FeedVideo } from '../../lib/feed';
+import { coverUrl } from '../../lib/videoSource';
 import { getFeedSession } from '../../lib/feedSession';
 import { useVideoActions } from '../../lib/videoActions';
 import { ActionRow, CommentsSheet, PostInfo } from '../../components/VideoPost';
@@ -17,7 +18,6 @@ import { CometLoader } from '../../components/CometLoader';
 import { ProgressLine } from '../../components/ProgressLine';
 import { usePlayback } from '../../lib/playback';
 
-const CDN = 'https://vz-e91c29a7-705.b-cdn.net';
 const select = '*, profiles(username, display_name, avatar_url)';
 
 /**
@@ -54,7 +54,7 @@ export default function VideoScreen() {
 
   return <View style={styles.page}>
     {items.length === 0
-      ? <View style={{ height, width }}><Image source={{ uri: `${CDN}/${id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" /><View style={styles.center}><CometLoader /></View></View>
+      ? <View style={{ height, width }}><Image source={{ uri: coverUrl(id) }} style={StyleSheet.absoluteFill} resizeMode="cover" /><View style={styles.center}><CometLoader /></View></View>
       : <FlatList
           key={items.length}
           data={items}
@@ -111,7 +111,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
   };
 
   return <View style={{ height, width, backgroundColor: '#000' }}>
-    {!ready && <Image source={{ uri: `${CDN}/${item.bunny_video_id}/thumbnail.jpg` }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+    {!ready && <Image source={{ uri: coverUrl(item.bunny_video_id) }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
     {near && <ClipPlayer id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
     {active && (!ready || (buffering && !paused)) && <View pointerEvents="none" style={styles.center}><CometLoader /></View>}
     <Pressable style={StyleSheet.absoluteFill} onPress={onTap} accessibilityLabel="Tap to pause, double tap to hide buttons" />

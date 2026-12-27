@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { playUrl } from './videoSource';
 import { hiddenIds, rankVibes } from './taste';
 
 export type FeedTab = 'foryou' | 'fire' | 'following' | 'trending' | 'nearby';
@@ -27,7 +28,7 @@ export type FeedVideo = {
 const select = '*, profiles(username, display_name, avatar_url)';
 
 export function videoUrl(id: string) {
-  return `https://vz-e91c29a7-705.b-cdn.net/${id}/playlist.m3u8`;
+  return playUrl(id);
 }
 
 export async function fetchFeed(tab: FeedTab, userId?: string): Promise<FeedVideo[]> {

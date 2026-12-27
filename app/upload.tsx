@@ -5,7 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
-import * as tus from 'tus-js-client';
+import { IMAGEKIT, IMAGEKIT_FOLDER, coverUrl, newImageKitId, uploadTicketUrl } from '../lib/videoSource';
 
 const pink = '#FB2C5F';
 export default function UploadScreen() {
@@ -16,6 +16,7 @@ export default function UploadScreen() {
   const [allowComments, setAllowComments] = useState(true);
   const [allowDuet, setAllowDuet] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const choose = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) { Alert.alert('Permission needed', 'Allow photo access to choose a video.'); return; }
@@ -26,48 +27,56 @@ export default function UploadScreen() {
     if (!asset || !supabase) return;
     const { data: session } = await supabase.auth.getSession();
     if (!session.session) { router.push('/auth'); return; }
-    const ticketUrl = process.env.EXPO_PUBLIC_UPLOAD_TICKET_URL;
-    if (!ticketUrl) { Alert.alert('Upload not configured', 'Set EXPO_PUBLIC_UPLOAD_TICKET_URL to a secure service that creates Bunny upload tickets. Keep the Bunny API key on the server, never in the app.'); return; }
-    setBusy(true);
+    const ticketUrl = uploadTicketUrl();
+    if (!ticketUrl) { Alert.alert('Posting is not set up yet', 'Run the "Apply Funtok ImageKit posting" workflow, then build the app again.'); return; }
+    setBusy(true); setProgress(0);
     try {
-      const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: JSON.stringify({ title: caption.trim() || asset.fileName || 'Funtok video' }) });
-      if (!ticketResponse.ok) throw new Error('Could not get a secure upload ticket.');
-      const ticket = await ticketResponse.json() as { videoId: string; libraryId: string; signature: string; expire: number; uploadUrl?: string };
+      const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' });
+      if (ticketResponse.status === 401) throw new Error('Please sign in again, then post.');
+      if (!ticketResponse.ok) throw new Error('Could not reach the Funtok upload service. Check your internet and try again.');
+      const ticket = await ticketResponse.json() as { token: string; expire: number; signature: string; publicKey: string; folder?: string };
+      const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const form = new FormData();
+      form.append('file', { uri: asset.uri, name: `${name}.mp4`, type: asset.mimeType || 'video/mp4' } as unknown as Blob);
+      form.append('fileName', `${name}.mp4`);
+      form.append('folder', ticket.folder || IMAGEKIT_FOLDER);
+      form.append('useUniqueFileName', 'false');
+      form.append('publicKey', ticket.publicKey);
+      form.append('signature', ticket.signature);
+      form.append('expire', String(ticket.expire));
+      form.append('token', ticket.token);
       await new Promise<void>((resolve, reject) => {
-        const upload = new tus.Upload(asset as unknown as Blob, {
-          endpoint: ticket.uploadUrl || 'https://video.bunnycdn.com/tusupload',
-          retryDelays: [0, 3000, 5000, 10000],
-          metadata: { title: caption.trim() || asset.fileName || 'Funtok video' },
-          headers: {
-            AuthorizationSignature: ticket.signature,
-            AuthorizationExpire: String(ticket.expire),
-            VideoId: ticket.videoId,
-            LibraryId: ticket.libraryId,
-          },
-          onError: (error) => reject(error),
-          onSuccess: () => resolve(),
-        });
-        upload.start();
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', 'https://upload.imagekit.io/api/v1/files/upload');
+        xhr.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(e.loaded / e.total); };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
+          let message = 'Upload failed. Please try again.';
+          try { message = (JSON.parse(xhr.responseText) as { message?: string }).message || message; } catch { /* not JSON */ }
+          reject(new Error(message));
+        };
+        xhr.onerror = () => reject(new Error('Upload stopped. Check your internet and try again.'));
+        xhr.send(form);
       });
-      const cdn = 'https://vz-e91c29a7-705.b-cdn.net';
+      const videoId = newImageKitId(name);
       const hashtags = (caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((tag) => tag.slice(1).toLowerCase());
       const { error } = await supabase.from('videos').insert({
         user_id: session.session.user.id,
-        bunny_video_id: ticket.videoId,
-        bunny_cdn_url: cdn,
+        bunny_video_id: videoId,
+        bunny_cdn_url: IMAGEKIT,
         caption: caption.trim(),
         visibility: 'public',
         location,
-        thumbnail_url: `${cdn}/${ticket.videoId}/thumbnail.jpg`,
+        thumbnail_url: coverUrl(videoId),
         sound_name: soundName,
         allow_comments: allowComments,
         allow_duet: allowDuet,
         hashtags,
       });
       if (error) throw error;
-      Alert.alert('Posted!', 'Your video is on the Fun Side. It may take a moment to process.'); if (router.canGoBack()) router.back(); else router.replace('/');
+      Alert.alert('Posted!', 'Your video is on the Fun Side.'); if (router.canGoBack()) router.back(); else router.replace('/');
     } catch (error) { Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setProgress(0); }
   };
   return <SafeAreaView style={styles.page} edges={['top','bottom']}><View style={styles.header}><Pressable onPress={() => router.back()}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable><Text allowFontScaling={false} style={styles.title}>Create a video</Text></View><View style={styles.body}>
     <Pressable onPress={() => void choose()} style={styles.preview}>{asset ? <Image source={{ uri: asset.uri }} style={StyleSheet.absoluteFill} /> : <><Text allowFontScaling={false} style={styles.camera}>＋</Text><Text allowFontScaling={false} style={styles.choose}>Choose a video</Text><Text allowFontScaling={false} style={styles.helper}>Select a clip from your library</Text></>}</Pressable>
@@ -80,7 +89,7 @@ export default function UploadScreen() {
     </View>
     {!!asset && <Text allowFontScaling={false} style={styles.file}>{asset.fileName || 'Video selected'} · {(asset.fileSize ? asset.fileSize / 1024 / 1024 : 0).toFixed(1)} MB</Text>}
     <Pressable onPress={() => void choose()} style={styles.secondary}><Text allowFontScaling={false} style={styles.secondaryText}>{asset ? 'Choose another video' : 'Browse videos'}</Text></Pressable>
-    <Pressable disabled={!asset || busy} onPress={() => void post()} style={[styles.post, (!asset || busy) && { opacity: 0.5 }]}>{busy ? <ActivityIndicator color="#fff" /> : <Text allowFontScaling={false} style={styles.postText}>Post to Funtok</Text>}</Pressable>
+    <Pressable disabled={!asset || busy} onPress={() => void post()} style={[styles.post, (!asset || busy) && { opacity: 0.5 }]}>{busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><ActivityIndicator color="#fff" /><Text allowFontScaling={false} style={styles.postText}>{progress > 0 && progress < 1 ? `Uploading ${Math.round(progress * 100)}%` : 'Posting...'}</Text></View> : <Text allowFontScaling={false} style={styles.postText}>Post to Funtok</Text>}</Pressable>
   </View></SafeAreaView>;
 }
 const styles = StyleSheet.create({

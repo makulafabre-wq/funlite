@@ -1,0 +1,4 @@
+project_id = "funlite-uploads"
+
+[functions.imagekit-auth]
+verify_jwt = false

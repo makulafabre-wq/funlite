@@ -6,11 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from '../components/AppText';
 import { fetchSound, type FeedVideo } from '../lib/feed';
+import { coverUrl } from '../lib/videoSource';
 import { setFeedSession } from '../lib/feedSession';
 import { formatCount } from '../lib/videoActions';
 import { isOffline, readCache, writeCache } from '../lib/offline';
 
-const CDN = 'https://vz-e91c29a7-705.b-cdn.net';
 
 /** A sound and every video that uses it. Tap a video to watch them full screen. */
 export default function SoundScreen() {
@@ -65,7 +65,7 @@ export default function SoundScreen() {
       : <FlatList data={videos} numColumns={3} keyExtractor={(v) => v.id} contentContainerStyle={{ paddingBottom: 30 }}
           ListEmptyComponent={<Text allowFontScaling={false} style={styles.empty}>No videos use this sound yet</Text>}
           renderItem={({ item, index }) => <Pressable style={styles.tile} onPress={() => open(index)} accessibilityLabel="Watch video">
-            <Image source={{ uri: `${CDN}/${item.bunny_video_id}/thumbnail.jpg?width=360` }} style={StyleSheet.absoluteFill} />
+            <Image source={{ uri: coverUrl(item.bunny_video_id, 360) }} style={StyleSheet.absoluteFill} />
             <View style={styles.tileEyes}><Feather name="eye" size={11} color="#fff" /><Text allowFontScaling={false} style={styles.tileText}>{formatCount(item.views_count)}</Text></View>
           </Pressable>} />}
   </SafeAreaView>;

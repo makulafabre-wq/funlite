@@ -8,6 +8,7 @@ import { FlameIcon } from '../../components/ColorIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { supabase } from '../../lib/supabase';
+import { coverUrl } from '../../lib/videoSource';
 import { fetchFeed, videoUrl, type FeedTab, type FeedVideo } from '../../lib/feed';
 import { BrandLogo } from '../../components/BrandLogo';
 import { useSession } from '../../lib/session';
@@ -22,8 +23,7 @@ import { CometLoader } from '../../components/CometLoader';
 import { ProgressLine } from '../../components/ProgressLine';
 import { usePlayback } from '../../lib/playback';
 
-const CDN = 'https://vz-e91c29a7-705.b-cdn.net';
-const thumb = (id: string) => `${CDN}/${id}/thumbnail.jpg?width=720`;
+const thumb = (id: string) => coverUrl(id, 720);
 function T(props: TextProps) { return <Text allowFontScaling={false} {...props} />; }
 
 type Tab = FeedTab | 'saved';
