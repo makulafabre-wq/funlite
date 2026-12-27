@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { cachedStorageUrl } from '../../lib/imageCache';
 import { StoreIcon } from '../../components/ColorIcons';
 import { supabase } from '../../lib/supabase';
-import { useSession } from '../../lib/session';
+import { useSession, getSessionSafe } from '../../lib/session';
 import { readCache, writeCache } from '../../lib/offline';
 
 const PINK = '#FB2C5F';
@@ -32,7 +32,7 @@ export default function MarketScreen() {
     const saved = await readCache<Listing[]>('market');
     if (saved?.length) { setListings(saved); setLoading(false); } else setLoading(true);
     const [sessionResult, listingsResult] = await Promise.all([
-      supabase.auth.getSession(),
+      getSessionSafe(),
       supabase.from('market_listings').select('*, seller:profiles(username)').order('created_at', { ascending: false }).limit(100),
     ]);
     setMe(sessionResult.data.session?.user.id ?? '');

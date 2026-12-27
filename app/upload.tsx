@@ -1,39 +1,162 @@
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, View } from 'react-native';
-import { Text, TextInput } from '../components/AppText';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import * as Location from 'expo-location';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text, TextInput } from '../components/AppText';
 import { supabase } from '../lib/supabase';
 import { IMAGEKIT, IMAGEKIT_FOLDER, coverUrl, newImageKitId, uploadTicketUrl } from '../lib/videoSource';
+import { clearDraft, readDraft, saveDraft } from '../lib/postDraft';
 
 const pink = '#FB2C5F';
+const card = '#151618';
+const muted = '#97989F';
+const MAX_SECONDS = 180;
+const BIG_MB = 100;
+const CAPTION_MAX = 500;
+const TAGS = ['#Kampala', '#Uganda', '#Comedy', '#Music', '#Dance', '#Food', '#Funtok'];
+
+type Picked = { uri: string; mimeType?: string; fileName?: string; fileSize?: number; duration?: number };
+
+const fromAsset = (a: ImagePicker.ImagePickerAsset): Picked => ({
+  uri: a.uri,
+  mimeType: a.mimeType ?? undefined,
+  fileName: a.fileName ?? undefined,
+  fileSize: a.fileSize ?? undefined,
+  duration: a.duration ? a.duration / 1000 : undefined,
+});
+const fmtTime = (s?: number) => { if (!s || !isFinite(s)) return ''; const m = Math.floor(s / 60); const r = Math.round(s % 60); return `${m}:${String(r).padStart(2, '0')}`; };
+const fmtSize = (b?: number) => (b ? `${(b / 1024 / 1024).toFixed(1)} MB` : '');
+
+/** Plays the chosen clip so people see exactly what they post. Tap to pause, tap the speaker to hear it. */
+function Preview({ uri, onDuration }: { uri: string; onDuration: (s: number) => void }) {
+  const [paused, setPaused] = useState(false);
+  const [sound, setSound] = useState(false);
+  const player = useVideoPlayer({ uri }, (p) => { p.loop = true; p.muted = true; p.play(); });
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => { if (status === 'readyToPlay' && player.duration > 0) onDuration(player.duration); });
+    return () => sub.remove();
+  }, [player, onDuration]);
+  useFocusEffect(useCallback(() => () => { try { player.pause(); } catch { /* released */ } }, [player]));
+  const toggle = () => { if (paused) player.play(); else player.pause(); setPaused(!paused); };
+  const toggleSound = () => { player.muted = sound; setSound(!sound); };
+  return <View style={StyleSheet.absoluteFill}>
+    <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
+    <Pressable style={StyleSheet.absoluteFill} onPress={toggle} accessibilityLabel={paused ? 'Play preview' : 'Pause preview'}>
+      {paused && <View style={styles.playBadge}><Feather name="play" size={34} color="#fff" /></View>}
+    </Pressable>
+    <Pressable onPress={toggleSound} style={styles.soundBtn} hitSlop={10} accessibilityLabel={sound ? 'Mute preview' : 'Play preview sound'}>
+      <Feather name={sound ? 'volume-2' : 'volume-x'} size={18} color="#fff" />
+    </Pressable>
+  </View>;
+}
+
 export default function UploadScreen() {
-  const [asset, setAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [asset, setAsset] = useState<Picked | null>(null);
   const [caption, setCaption] = useState('');
   const [location, setLocation] = useState('Kampala');
   const [soundName, setSoundName] = useState('Original sound');
+  const [everyone, setEveryone] = useState(true);
   const [allowComments, setAllowComments] = useState(true);
   const [allowDuet, setAllowDuet] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [locating, setLocating] = useState(false);
+  const [draftNote, setDraftNote] = useState('');
+  const xhrRef = useRef<XMLHttpRequest | null>(null);
+  const cancelled = useRef(false);
+  const dirty = useRef(false);
+
+  // Bring back a saved draft when the page opens.
+  useEffect(() => { void readDraft().then((d) => {
+    if (!d) return;
+    setAsset({ uri: d.uri, mimeType: d.mimeType, fileName: d.fileName, fileSize: d.fileSize, duration: d.duration });
+    setCaption(d.caption); setLocation(d.location); setSoundName(d.soundName);
+    setEveryone(d.everyone); setAllowComments(d.allowComments); setAllowDuet(d.allowDuet);
+    setDraftNote('Draft restored');
+  }); }, []);
+  const touch = <T,>(set: (v: T) => void) => (v: T) => { dirty.current = true; set(v); };
+
+  const accept = (a: ImagePicker.ImagePickerAsset) => {
+    const p = fromAsset(a);
+    if (p.duration && p.duration > MAX_SECONDS + 1) { Alert.alert('Video too long', `Videos can be up to ${MAX_SECONDS / 60} minutes. Pick a shorter clip.`); return; }
+    dirty.current = true; setAsset(p); setDraftNote('');
+  };
   const choose = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) { Alert.alert('Permission needed', 'Allow photo access to choose a video.'); return; }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], allowsEditing: true, videoMaxDuration: 180, quality: 1 });
-    if (!result.canceled) setAsset(result.assets[0] ?? null);
+    if (!permission.granted) { Alert.alert('Allow access', 'Funtok needs access to your videos to pick one. You can turn it on in Settings.'); return; }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], allowsEditing: Platform.OS === 'ios', videoMaxDuration: MAX_SECONDS, quality: 1 });
+    if (!result.canceled && result.assets[0]) accept(result.assets[0]);
   };
+  const record = async () => {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) { Alert.alert('Allow camera', 'Funtok needs the camera to record. You can turn it on in Settings.'); return; }
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: MAX_SECONDS, quality: 1 });
+    if (!result.canceled && result.assets[0]) accept(result.assets[0]);
+  };
+  const onDuration = useCallback((s: number) => setAsset((a) => (a && !a.duration ? { ...a, duration: s } : a)), []);
+
+  const useMyLocation = async () => {
+    setLocating(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (!perm.granted) { Alert.alert('Allow location', 'Turn on location for Funtok, or type the place yourself.'); return; }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const [place] = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      const name = [place?.district || place?.subregion || place?.city, place?.city && place?.district ? place.city : place?.country].filter(Boolean).join(', ');
+      if (name) { dirty.current = true; setLocation(name); } else Alert.alert('Place not found', 'Type the place yourself.');
+    } catch { Alert.alert('Could not find you', 'Check that location is on, or type the place yourself.'); }
+    finally { setLocating(false); }
+  };
+  const addTag = (tag: string) => {
+    if (caption.toLowerCase().includes(tag.toLowerCase())) return;
+    const next = `${caption.trimEnd()}${caption.trim() ? ' ' : ''}${tag} `;
+    if (next.length <= CAPTION_MAX) { dirty.current = true; setCaption(next); }
+  };
+
+  const keepDraft = async (leave: boolean) => {
+    if (!asset) return;
+    try {
+      const saved = await saveDraft({ ...asset, caption, location, soundName, everyone, allowComments, allowDuet });
+      setAsset((a) => (a ? { ...a, uri: saved.uri } : a));
+      dirty.current = false;
+      if (leave) goBack(); else setDraftNote('Draft saved on this phone');
+    } catch { Alert.alert('Could not save draft', 'Your phone may be low on space.'); }
+  };
+  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/'); };
+  const leave = useCallback(() => {
+    if (busy) { Alert.alert('Still posting', 'Wait for the upload to finish, or cancel it first.'); return true; }
+    if (asset && dirty.current) {
+      Alert.alert('Leave this post?', 'Save it as a draft to finish later.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => { void clearDraft(); goBack(); } },
+        { text: 'Save draft', onPress: () => void keepDraft(true) },
+      ]);
+      return true;
+    }
+    goBack(); return true;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, asset, caption, location, soundName, everyone, allowComments, allowDuet]);
+  useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', leave); return () => sub.remove(); }, [leave]);
+
+  const cancelUpload = () => { cancelled.current = true; xhrRef.current?.abort(); };
+
   const post = async () => {
-    if (!asset || !supabase) return;
+    if (!asset || busy) return;
+    if (!supabase) { Alert.alert('Not connected', 'This app build is missing its Funtok connection. Build the app again with the Supabase secrets.'); return; }
     const { data: session } = await supabase.auth.getSession();
     if (!session.session) { router.push('/auth'); return; }
     const ticketUrl = uploadTicketUrl();
     if (!ticketUrl) { Alert.alert('Posting is not set up yet', 'Run the "Apply Funtok ImageKit posting" workflow, then build the app again.'); return; }
-    setBusy(true); setProgress(0);
+    cancelled.current = false; setBusy(true); setProgress(0);
     try {
-      const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' });
+      const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' })
+        .catch(() => { throw new Error('No internet. Connect and tap Post again — your post is still here.'); });
       if (ticketResponse.status === 401) throw new Error('Please sign in again, then post.');
-      if (!ticketResponse.ok) throw new Error('Could not reach the Funtok upload service. Check your internet and try again.');
+      if (!ticketResponse.ok) throw new Error('Could not reach the Funtok upload service. Try again in a moment.');
       const ticket = await ticketResponse.json() as { token: string; expire: number; signature: string; publicKey: string; folder?: string };
       const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const form = new FormData();
@@ -47,6 +170,7 @@ export default function UploadScreen() {
       form.append('token', ticket.token);
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
+        xhrRef.current = xhr;
         xhr.open('POST', 'https://upload.imagekit.io/api/v1/files/upload');
         xhr.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(e.loaded / e.total); };
         xhr.onload = () => {
@@ -55,45 +179,170 @@ export default function UploadScreen() {
           try { message = (JSON.parse(xhr.responseText) as { message?: string }).message || message; } catch { /* not JSON */ }
           reject(new Error(message));
         };
-        xhr.onerror = () => reject(new Error('Upload stopped. Check your internet and try again.'));
+        xhr.onabort = () => reject(new Error('cancelled'));
+        xhr.onerror = () => reject(new Error('Upload stopped. Check your internet and tap Post again — your post is still here.'));
         xhr.send(form);
       });
+      xhrRef.current = null;
       const videoId = newImageKitId(name);
-      const hashtags = (caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((tag) => tag.slice(1).toLowerCase());
+      const hashtags = Array.from(new Set((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((tag) => tag.slice(1).toLowerCase())));
       const { error } = await supabase.from('videos').insert({
         user_id: session.session.user.id,
         bunny_video_id: videoId,
         bunny_cdn_url: IMAGEKIT,
         caption: caption.trim(),
-        visibility: 'public',
-        location,
+        visibility: everyone ? 'public' : 'private',
+        location: location.trim() || null,
         thumbnail_url: coverUrl(videoId),
-        sound_name: soundName,
+        sound_name: soundName.trim() || 'Original sound',
         allow_comments: allowComments,
         allow_duet: allowDuet,
         hashtags,
       });
-      if (error) throw error;
-      Alert.alert('Posted!', 'Your video is on the Fun Side.'); if (router.canGoBack()) router.back(); else router.replace('/');
-    } catch (error) { Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.'); }
-    finally { setBusy(false); setProgress(0); }
+      if (error) throw new Error('Your video uploaded but could not be saved. Tap Post to try again.');
+      await clearDraft();
+      dirty.current = false;
+      Alert.alert('Posted! 🎉', everyone ? 'Your video is on the Fun side. It may take a minute to play everywhere.' : 'Saved to your profile. Only you can see it.');
+      goBack();
+    } catch (error) {
+      if (cancelled.current) setDraftNote('Upload cancelled');
+      else Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.');
+    } finally { xhrRef.current = null; setBusy(false); setProgress(0); }
   };
-  return <SafeAreaView style={styles.page} edges={['top','bottom']}><View style={styles.header}><Pressable onPress={() => router.back()}><Text allowFontScaling={false} style={styles.back}>‹</Text></Pressable><Text allowFontScaling={false} style={styles.title}>Create a video</Text></View><View style={styles.body}>
-    <Pressable onPress={() => void choose()} style={styles.preview}>{asset ? <Image source={{ uri: asset.uri }} style={StyleSheet.absoluteFill} /> : <><Text allowFontScaling={false} style={styles.camera}>＋</Text><Text allowFontScaling={false} style={styles.choose}>Choose a video</Text><Text allowFontScaling={false} style={styles.helper}>Select a clip from your library</Text></>}</Pressable>
-    <TextInput allowFontScaling={false} value={caption} onChangeText={setCaption} placeholder="Add a caption..." placeholderTextColor="#97989F" multiline maxLength={500} style={styles.caption} />
-    <TextInput allowFontScaling={false} value={location} onChangeText={setLocation} placeholder="Add location" placeholderTextColor="#97989F" style={styles.field} />
-    <TextInput allowFontScaling={false} value={soundName} onChangeText={setSoundName} placeholder="Sound name" placeholderTextColor="#97989F" style={styles.field} />
-    <View style={styles.options}>
-      <Pressable onPress={() => setAllowComments((v) => !v)} style={styles.option}><Text allowFontScaling={false} style={[styles.check, allowComments && styles.checked]}>{allowComments ? '✓' : ''}</Text><Text allowFontScaling={false} style={styles.optionText}>Allow comments</Text></Pressable>
-      <Pressable onPress={() => setAllowDuet((v) => !v)} style={styles.option}><Text allowFontScaling={false} style={[styles.check, allowDuet && styles.checked]}>{allowDuet ? '✓' : ''}</Text><Text allowFontScaling={false} style={styles.optionText}>Allow duets</Text></Pressable>
+
+  const tooBig = (asset?.fileSize ?? 0) / 1024 / 1024 > BIG_MB;
+  const pct = Math.round(progress * 100);
+
+  return <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
+    <View style={styles.header}>
+      <Pressable onPress={leave} hitSlop={12} accessibilityLabel="Close"><Feather name="x" size={26} color="#fff" /></Pressable>
+      <Text allowFontScaling={false} style={styles.title}>New post</Text>
+      {asset && !busy ? <Pressable onPress={() => void keepDraft(false)} hitSlop={10}><Text allowFontScaling={false} style={styles.draftBtn}>Save draft</Text></Pressable> : <View style={{ width: 70 }} />}
     </View>
-    {!!asset && <Text allowFontScaling={false} style={styles.file}>{asset.fileName || 'Video selected'} · {(asset.fileSize ? asset.fileSize / 1024 / 1024 : 0).toFixed(1)} MB</Text>}
-    <Pressable onPress={() => void choose()} style={styles.secondary}><Text allowFontScaling={false} style={styles.secondaryText}>{asset ? 'Choose another video' : 'Browse videos'}</Text></Pressable>
-    <Pressable disabled={!asset || busy} onPress={() => void post()} style={[styles.post, (!asset || busy) && { opacity: 0.5 }]}>{busy ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><ActivityIndicator color="#fff" /><Text allowFontScaling={false} style={styles.postText}>{progress > 0 && progress < 1 ? `Uploading ${Math.round(progress * 100)}%` : 'Posting...'}</Text></View> : <Text allowFontScaling={false} style={styles.postText}>Post to Funtok</Text>}</Pressable>
-  </View></SafeAreaView>;
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {asset ? <View style={styles.previewRow}>
+          <View style={styles.preview}>
+            <Preview key={asset.uri} uri={asset.uri} onDuration={onDuration} />
+            {!!asset.duration && <Text allowFontScaling={false} style={styles.duration}>{fmtTime(asset.duration)}</Text>}
+          </View>
+          <View style={styles.previewSide}>
+            <Text allowFontScaling={false} style={styles.fileName} numberOfLines={2}>{asset.fileName || 'Your video'}</Text>
+            <Text allowFontScaling={false} style={styles.meta}>{[fmtTime(asset.duration), fmtSize(asset.fileSize)].filter(Boolean).join(' · ')}</Text>
+            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file — use Wi-Fi if you can.</Text>}
+            {!!draftNote && <Text allowFontScaling={false} style={styles.note}>{draftNote}</Text>}
+            <Pressable disabled={busy} onPress={() => void choose()} style={styles.smallBtn}><Feather name="film" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Change</Text></Pressable>
+            <Pressable disabled={busy} onPress={() => void record()} style={styles.smallBtn}><Feather name="video" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Record new</Text></Pressable>
+          </View>
+        </View> : <View style={styles.pickRow}>
+          <Pressable onPress={() => void record()} style={[styles.pick, { borderColor: pink }]}>
+            <View style={[styles.pickIcon, { backgroundColor: pink }]}><Feather name="video" size={26} color="#fff" /></View>
+            <Text allowFontScaling={false} style={styles.pickTitle}>Record</Text>
+            <Text allowFontScaling={false} style={styles.pickHelp}>Up to 3 minutes</Text>
+          </Pressable>
+          <Pressable onPress={() => void choose()} style={styles.pick}>
+            <View style={styles.pickIcon}><Feather name="image" size={26} color="#fff" /></View>
+            <Text allowFontScaling={false} style={styles.pickTitle}>Gallery</Text>
+            <Text allowFontScaling={false} style={styles.pickHelp}>Pick a video</Text>
+          </Pressable>
+        </View>}
+
+        <Text allowFontScaling={false} style={styles.label}>Caption</Text>
+        <TextInput allowFontScaling={false} value={caption} onChangeText={touch(setCaption)} placeholder="Say something about your video… add #tags" placeholderTextColor={muted} multiline maxLength={CAPTION_MAX} style={styles.caption} editable={!busy} />
+        <View style={styles.captionFoot}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+            {TAGS.map((t) => <Pressable key={t} onPress={() => addTag(t)} disabled={busy} style={styles.chip}><Text allowFontScaling={false} style={styles.chipText}>{t}</Text></Pressable>)}
+          </ScrollView>
+          <Text allowFontScaling={false} style={styles.counter}>{caption.length}/{CAPTION_MAX}</Text>
+        </View>
+
+        <View style={styles.group}>
+          <View style={styles.row}>
+            <Feather name="map-pin" size={18} color={muted} />
+            <TextInput allowFontScaling={false} value={location} onChangeText={touch(setLocation)} placeholder="Add a place" placeholderTextColor={muted} style={styles.rowInput} editable={!busy} maxLength={80} />
+            <Pressable onPress={() => void useMyLocation()} disabled={locating || busy} hitSlop={8}>{locating ? <ActivityIndicator color={pink} size="small" /> : <Text allowFontScaling={false} style={styles.link}>Use mine</Text>}</Pressable>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.row}>
+            <Feather name="music" size={18} color={muted} />
+            <TextInput allowFontScaling={false} value={soundName} onChangeText={touch(setSoundName)} placeholder="Sound name" placeholderTextColor={muted} style={styles.rowInput} editable={!busy} maxLength={80} />
+          </View>
+        </View>
+
+        <Text allowFontScaling={false} style={styles.label}>Who can watch</Text>
+        <View style={styles.segment}>
+          {([['Everyone', true, 'globe'], ['Only me', false, 'lock']] as const).map(([label, value, icon]) => <Pressable key={label} disabled={busy} onPress={() => { dirty.current = true; setEveryone(value); }} style={[styles.segItem, everyone === value && styles.segOn]}>
+            <Feather name={icon} size={15} color={everyone === value ? '#fff' : muted} /><Text allowFontScaling={false} style={[styles.segText, everyone === value && { color: '#fff' }]}>{label}</Text>
+          </Pressable>)}
+        </View>
+
+        <View style={styles.group}>
+          <View style={styles.row}><Feather name="message-circle" size={18} color={muted} /><Text allowFontScaling={false} style={styles.rowText}>Allow comments</Text><Switch value={allowComments} onValueChange={touch(setAllowComments)} disabled={busy} trackColor={{ true: pink, false: '#3a3b40' }} thumbColor="#fff" /></View>
+          <View style={styles.divider} />
+          <View style={styles.row}><Feather name="copy" size={18} color={muted} /><Text allowFontScaling={false} style={styles.rowText}>Allow duets</Text><Switch value={allowDuet} onValueChange={touch(setAllowDuet)} disabled={busy} trackColor={{ true: pink, false: '#3a3b40' }} thumbColor="#fff" /></View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+
+    <View style={styles.footer}>
+      {busy ? <View>
+        <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max(3, pct)}%` }]} /></View>
+        <View style={styles.busyRow}>
+          <Text allowFontScaling={false} style={styles.busyText}>{progress >= 1 ? 'Finishing…' : progress > 0 ? `Uploading ${pct}%` : 'Getting ready…'}</Text>
+          {progress < 1 && <Pressable onPress={cancelUpload} hitSlop={10}><Text allowFontScaling={false} style={styles.cancel}>Cancel</Text></Pressable>}
+        </View>
+      </View> : <Pressable disabled={!asset} onPress={() => void post()} style={[styles.post, !asset && { opacity: 0.45 }]}>
+        <Feather name="send" size={18} color="#fff" /><Text allowFontScaling={false} style={styles.postText}>{asset ? 'Post' : 'Pick a video to post'}</Text>
+      </Pressable>}
+    </View>
+  </SafeAreaView>;
 }
+
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#000000' }, header: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' }, back: { color: '#fff', fontSize: 35 }, title: { color: '#fff', fontSize: 18, fontWeight: '800' }, body: { padding: 20, flex: 1 }, preview: { height: 360, borderRadius: 18, backgroundColor: '#151618', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, camera: { color: pink, fontSize: 48 }, choose: { color: '#fff', fontSize: 18, fontWeight: '800', marginTop: 8 }, helper: { color: '#97989F', marginTop: 6 },
-  caption: { color: '#fff', backgroundColor: '#151618', borderRadius: 12, padding: 14, marginTop: 18, minHeight: 80, textAlignVertical: 'top' }, field: { color: '#fff', backgroundColor: '#151618', borderRadius: 10, paddingHorizontal: 14, minHeight: 44, marginTop: 8 }, options: { flexDirection: 'row', gap: 18, marginTop: 12 }, option: { flexDirection: 'row', alignItems: 'center', gap: 7 }, check: { width: 20, height: 20, borderRadius: 5, borderWidth: 1, borderColor: '#97989F', color: pink, textAlign: 'center', lineHeight: 18 }, checked: { borderColor: pink }, optionText: { color: '#ddd', fontSize: 12 },
-  file: { color: '#97989F', marginTop: 10 }, secondary: { alignSelf: 'center', padding: 14 }, secondaryText: { color: '#fff', fontWeight: '700' }, post: { backgroundColor: pink, borderRadius: 12, padding: 15, alignItems: 'center', marginTop: 'auto' }, postText: { color: '#fff', fontWeight: '900', fontSize: 16 },
+  page: { flex: 1, backgroundColor: '#000' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.10)' },
+  title: { color: '#fff', fontSize: 17, fontWeight: '800', fontFamily: 'display' },
+  draftBtn: { color: pink, fontWeight: '700', fontSize: 14 },
+  body: { padding: 16, paddingBottom: 28 },
+  pickRow: { flexDirection: 'row', gap: 12 },
+  pick: { flex: 1, height: 190, borderRadius: 18, backgroundColor: card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  pickIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#2a2b30', alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  pickTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  pickHelp: { color: muted, fontSize: 12 },
+  previewRow: { flexDirection: 'row', gap: 14 },
+  preview: { width: 150, aspectRatio: 9 / 16, borderRadius: 14, backgroundColor: card, overflow: 'hidden' },
+  playBadge: { position: 'absolute', top: '42%', alignSelf: 'center', width: 58, height: 58, borderRadius: 29, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  soundBtn: { position: 'absolute', right: 8, top: 8, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  duration: { position: 'absolute', left: 8, bottom: 8, color: '#fff', fontSize: 11, fontWeight: '700', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  previewSide: { flex: 1, gap: 8, paddingTop: 2 },
+  fileName: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  meta: { color: muted, fontSize: 12 },
+  warn: { color: '#F7BE2B', fontSize: 12 },
+  note: { color: '#40CC6D', fontSize: 12 },
+  smallBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: card, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, alignSelf: 'flex-start' },
+  smallBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  label: { color: muted, fontSize: 12, fontWeight: '700', marginTop: 20, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.6 },
+  caption: { color: '#fff', backgroundColor: card, borderRadius: 12, padding: 14, minHeight: 96, textAlignVertical: 'top', fontSize: 15 },
+  captionFoot: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  chip: { backgroundColor: 'rgba(251,44,95,0.12)', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6 },
+  chipText: { color: pink, fontSize: 12, fontWeight: '700' },
+  counter: { color: muted, fontSize: 11 },
+  group: { backgroundColor: card, borderRadius: 12, marginTop: 14 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, minHeight: 52 },
+  rowInput: { flex: 1, color: '#fff', fontSize: 15, paddingVertical: 10 },
+  rowText: { flex: 1, color: '#fff', fontSize: 15 },
+  link: { color: pink, fontWeight: '700', fontSize: 13 },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.08)', marginLeft: 44 },
+  segment: { flexDirection: 'row', backgroundColor: card, borderRadius: 12, padding: 4, gap: 4 },
+  segItem: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: 9 },
+  segOn: { backgroundColor: '#2a2b30' },
+  segText: { color: muted, fontWeight: '700', fontSize: 14 },
+  footer: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.08)', backgroundColor: '#000' },
+  post: { flexDirection: 'row', gap: 10, backgroundColor: pink, borderRadius: 14, paddingVertical: 15, alignItems: 'center', justifyContent: 'center' },
+  postText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  barTrack: { height: 6, borderRadius: 3, backgroundColor: '#2a2b30', overflow: 'hidden' },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: pink },
+  busyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
+  busyText: { color: '#fff', fontWeight: '700' },
+  cancel: { color: muted, fontWeight: '700' },
 });

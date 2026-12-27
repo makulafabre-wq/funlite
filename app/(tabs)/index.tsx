@@ -11,7 +11,7 @@ import { supabase } from '../../lib/supabase';
 import { coverUrl } from '../../lib/videoSource';
 import { fetchFeed, videoUrl, type FeedTab, type FeedVideo } from '../../lib/feed';
 import { BrandLogo } from '../../components/BrandLogo';
-import { useSession } from '../../lib/session';
+import { useSession, getSessionSafe } from '../../lib/session';
 import { isOffline, offlineVideos, readCache, rememberWatched, writeCache } from '../../lib/offline';
 import { FireHub } from '../../components/FireHub';
 import { ActionRow, CommentsSheet, P as C, PostInfo, openSound, soundOf } from '../../components/VideoPost';
@@ -103,7 +103,7 @@ export default function FeedScreen() {
   const load = useCallback(async () => {
     setError('');
     if (tab === 'fire') { setLoading(false); return; }
-    const { data } = await supabase?.auth.getSession() ?? { data: { session: null } };
+    const { data } = await getSessionSafe();
     const uid = data.session?.user.id;
     setUserId(uid);
     if (tab === 'saved') { setVideos(await savedVideos()); setLoading(false); return; }

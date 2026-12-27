@@ -16,6 +16,7 @@ import { rememberWatched } from '../../lib/offline';
 import { recordWatch } from '../../lib/watch';
 import { CometLoader } from '../../components/CometLoader';
 import { ProgressLine } from '../../components/ProgressLine';
+import { getSessionSafe } from '../../lib/session';
 import { usePlayback } from '../../lib/playback';
 
 const select = '*, profiles(username, display_name, avatar_url)';
@@ -34,7 +35,7 @@ export default function VideoScreen() {
   const [clean, setClean] = useState(false);
   const [muted, setMuted] = useState(false);
 
-  useEffect(() => { void supabase?.auth.getSession().then(({ data }) => setUserId(data.session?.user.id)); }, []);
+  useEffect(() => { void getSessionSafe().then(({ data }) => setUserId(data.session?.user.id)); }, []);
   useEffect(() => {
     if (fromFeed || !supabase || !id) return;
     let alive = true;

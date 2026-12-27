@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { supabase } from './supabase';
 import { readCache, writeCache } from './offline';
 import { loadPrefs } from './chat-prefs';
+import { getSessionSafe, storedSession } from './session';
 import { saveIncoming } from './messageCache';
 
 /**
@@ -116,8 +117,8 @@ export function NotificationWatcher() {
 
   useEffect(() => {
     if (!supabase) return;
-    void supabase.auth.getSession().then(({ data }) => setMe(data.session?.user.id ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setMe(s?.user.id ?? null));
+    void getSessionSafe().then(({ data }) => setMe(data.session?.user.id ?? null));
+    const { data } = supabase.auth.onAuthStateChange((e, s) => { if (s || e === 'SIGNED_OUT') setMe(s?.user.id ?? null); else void storedSession().then((saved) => setMe(saved?.user.id ?? null)); });
     return () => data.subscription.unsubscribe();
   }, []);
 

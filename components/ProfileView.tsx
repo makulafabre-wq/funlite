@@ -10,6 +10,7 @@ import { readCache, writeCache } from '../lib/offline';
 import { Feather } from '@expo/vector-icons';
 import { useUnreadActivity } from '../lib/notifications';
 import { PhotoViewer } from './PhotoViewer';
+import { getSessionSafe } from '../lib/session';
 import { coverUrl } from '../lib/videoSource';
 
 const PINK = '#FB2C5F';
@@ -41,7 +42,7 @@ export function ProfileView({ id, asTab = false }: { id: string; asTab?: boolean
     if (saved) { setProfile(saved.profile); setAvatar(saved.avatar); setVideos(saved.videos); setMarket(saved.market); setLoading(false); }
     else setLoading(true);
     const [{ data: session }, { data: p }, { data: vids }, { data: listings }] = await Promise.all([
-      supabase.auth.getSession(),
+      getSessionSafe(),
       supabase.from('profiles').select('*').eq('id', id).maybeSingle(),
       supabase.from('videos').select('id,bunny_video_id,views_count').eq('user_id', id).order('created_at', { ascending: false }),
       supabase.from('market_listings').select('id,title,price,currency').eq('seller_id', id).order('created_at', { ascending: false }),
