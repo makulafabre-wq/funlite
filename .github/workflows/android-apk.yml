@@ -1,3 +1,5 @@
+
+
 name: Build Android APK
 
 on:
@@ -32,13 +34,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.supabase_url || vars.EXPO_PUBLIC_SUPABASE_URL || vars.SUPABASE_URL || secrets.EXPO_PUBLIC_SUPABASE_URL || secrets.SUPABASE_URL }}
-      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key || secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ inputs.supabase_url || 'https://c--08cec620-36b7-4b26-bb0b-8d94174e40c4-prod.lovable.cloud' }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ inputs.supabase_publishable_key || 'sb_publishable_IbAYUNI_dZwqz9y7ZHV_2A_I2rcvgEd' }}
       EXPO_PUBLIC_IMAGEKIT_URL_ENDPOINT: ${{ inputs.imagekit_url_endpoint || vars.EXPO_PUBLIC_IMAGEKIT_URL_ENDPOINT || vars.IMAGEKIT_URL_ENDPOINT || secrets.EXPO_PUBLIC_IMAGEKIT_URL_ENDPOINT || secrets.IMAGEKIT_URL_ENDPOINT || 'https://ik.imagekit.io/vex71fnvj' }}
       EXPO_PUBLIC_IMAGEKIT_PUBLIC_KEY: ${{ inputs.imagekit_public_key || vars.EXPO_PUBLIC_IMAGEKIT_PUBLIC_KEY || vars.IMAGEKIT_PUBLIC_KEY || secrets.EXPO_PUBLIC_IMAGEKIT_PUBLIC_KEY || secrets.IMAGEKIT_PUBLIC_KEY }}
       EXPO_PUBLIC_UPLOAD_TICKET_URL: ${{ inputs.upload_ticket_url || vars.EXPO_PUBLIC_UPLOAD_TICKET_URL || secrets.EXPO_PUBLIC_UPLOAD_TICKET_URL }}
 
     steps:
+      - name: Check the app's server address
+        run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::Funtok server address or key is missing - the app would open empty."; exit 1
+          fi
+          echo "App will load data from: $EXPO_PUBLIC_SUPABASE_URL"
       - name: Check out repository
         uses: actions/checkout@v4
 
@@ -72,3 +80,4 @@ jobs:
           name: funtok-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
