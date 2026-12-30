@@ -79,7 +79,15 @@
           "locationWhenInUsePermission": "Allow Funtok to share your location in chat."
         }
       ],
-      "./plugins/withFullscreenSplash"
+      "./plugins/withFullscreenSplash",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Funtok to save videos to your gallery.",
+          "savePhotosPermission": "Allow Funtok to save videos to your gallery.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": false,

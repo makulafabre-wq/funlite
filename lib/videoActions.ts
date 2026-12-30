@@ -62,9 +62,14 @@ export function useVideoActions(item: FeedVideo, userId?: string) {
     if (!userId) { router.push('/auth'); return; }
     router.navigate({ pathname: '/chat', params: { user: item.user_id } });
   };
+  const deleteVideo = async () => {
+    if (!supabase || !userId || userId !== item.user_id) return false;
+    const { error } = await supabase.from('videos').delete().eq('id', item.id).eq('user_id', userId);
+    return !error;
+  };
   const openProfile = () => router.push({ pathname: '/profile/[id]', params: { id: item.user_id } });
 
-  return { liked, likes, following, saved, toggleLike, toggleFollow, toggleSave, shareOutside, sendInChat, chatCreator, openProfile };
+  return { liked, likes, following, saved, toggleLike, toggleFollow, toggleSave, shareOutside, sendInChat, chatCreator, openProfile, deleteVideo };
 }
 
 export function formatCount(n: number | null | undefined) {

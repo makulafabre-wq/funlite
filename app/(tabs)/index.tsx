@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, useWindowDimensions, View, type TextProps, type ViewToken } from 'react-native';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View, type TextProps, type ViewToken } from 'react-native';
 import { Text, TextInput } from '../../components/AppText';
 import { useIsFocused } from '@react-navigation/native';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
@@ -22,6 +22,14 @@ import { setFeedSession } from '../../lib/feedSession';
 import { CometLoader } from '../../components/CometLoader';
 import { ProgressLine } from '../../components/ProgressLine';
 import { usePlayback } from '../../lib/playback';
+import { SkeletonCard } from '../../components/SkeletonCard';
+import { toast } from '../../lib/download';
+
+/** Height of the comet that shows when you pull past the last video. */
+const FOOTER = 110;
+
+/** Space around and between cards. Each card fills the screen between the top tabs and the bottom bar. */
+const GAP = 12;
 
 const thumb = (id: string) => coverUrl(id, 720);
 function T(props: TextProps) { return <Text allowFontScaling={false} {...props} />; }
@@ -33,14 +41,18 @@ const tabs: { id: Tab; title: string }[] = [
 ];
 
 /** Plays only while this card is the most visible one. Sound starts off; tap the speaker to turn it on. */
-function CardVideo({ id, muted, onReady, playerRef, onPlayer }: { id: string; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null }; onPlayer: (p: VideoPlayer | null) => void }) {
+function CardVideo({ id, muted, onReady, onError, playerRef, onPlayer }: { id: string; muted: boolean; onReady: () => void; onError: () => void; playerRef: { current: VideoPlayer | null }; onPlayer: (p: VideoPlayer | null) => void }) {
   const player = useVideoPlayer({ uri: videoUrl(id), useCaching: true }, (p) => { p.loop = true; p.muted = true; p.play(); });
   useEffect(() => { playerRef.current = player; onPlayer(player); return () => { playerRef.current = null; onPlayer(null); }; }, [player]);
   useEffect(() => { player.muted = muted; }, [muted, player]);
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => { if (status === 'error') onError(); });
+    return () => sub.remove();
+  }, [player]);
   return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} onFirstFrameRender={onReady} />;
 }
 
-function PostCard({ item, active, mediaHeight, userId, muted, onToggleMute, onOpen, onHide }: { item: FeedVideo; active: boolean; mediaHeight: number; userId?: string; muted: boolean; onToggleMute: () => void; onOpen: () => void; onHide: () => void }) {
+function PostCard({ item, active, cardHeight, userId, muted, onToggleMute, onOpen, onHide }: { item: FeedVideo; active: boolean; cardHeight: number; userId?: string; muted: boolean; onToggleMute: () => void; onOpen: () => void; onHide: () => void }) {
   const a = useVideoActions(item, userId);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [ready, setReady] = useState(false);
@@ -59,11 +71,15 @@ function PostCard({ item, active, mediaHeight, userId, muted, onToggleMute, onOp
     };
   }, [active, item.id]);
   const sound = soundOf(item).label;
-  return <View style={styles.card}>
-    <Pressable onPress={onOpen} style={[styles.media, { height: mediaHeight }]} accessibilityLabel="Watch full screen">
+  const [broken, setBroken] = useState(false);
+  // A video that can't play is skipped: the card says so for a moment, then leaves the feed.
+  useEffect(() => { if (!broken) return; const t = setTimeout(onHide, 1800); return () => clearTimeout(t); }, [broken]);
+  return <View style={[styles.card, { height: cardHeight }]}>
+    <Pressable onPress={onOpen} style={styles.media} accessibilityLabel="Watch full screen">
       <Image source={{ uri: thumb(item.bunny_video_id) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-      {active && <CardVideo id={item.bunny_video_id} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
-      {active && (!ready || buffering) && <View pointerEvents="none" style={styles.loader}><CometLoader size={46} /></View>}
+      {active && !broken && <CardVideo id={item.bunny_video_id} muted={muted} onError={() => setBroken(true)} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
+      {active && !broken && (!ready || buffering) && <View pointerEvents="none" style={styles.loader}><CometLoader size={46} /></View>}
+      {broken && <View pointerEvents="none" style={styles.brokenBox}><Feather name="film" size={26} color={C.muted} /><T style={styles.brokenText}>This video isn’t available</T><T style={styles.helperSmall}>Skipping to the next one…</T></View>}
       {active && <ProgressLine progress={progress} />}
       <View style={styles.chips} pointerEvents="box-none">
         {!!item.location && <View style={styles.chip}><Feather name="map-pin" size={12} color={C.fg} /><T numberOfLines={1} style={styles.chipText}>{item.location}</T></View>}
@@ -75,7 +91,7 @@ function PostCard({ item, active, mediaHeight, userId, muted, onToggleMute, onOp
       <View style={styles.expand} pointerEvents="none"><Feather name="maximize-2" size={13} color={C.fg} /></View>
     </Pressable>
     <View style={styles.body}>
-      <PostInfo item={item} userId={userId} a={a} />
+      <PostInfo item={item} userId={userId} a={a} lines={1} />
       <View style={styles.divider} />
       <ActionRow item={item} userId={userId} a={a} onComments={() => setCommentsOpen(true)} onHide={onHide} />
     </View>
@@ -84,8 +100,10 @@ function PostCard({ item, active, mediaHeight, userId, muted, onToggleMute, onOp
 }
 
 export default function FeedScreen() {
-  const { width } = useWindowDimensions();
-  const mediaHeight = Math.round((width - 24) * 1.25); // 4:5, tall enough for phone videos
+  // Measure the space between the top tabs and the bottom bar, so one whole card fits any phone.
+  const [listHeight, setListHeight] = useState(0);
+  const cardHeight = Math.max(360, listHeight - GAP * 2);
+  const step = cardHeight + GAP;
   const focused = useIsFocused();
   const { userId: sessionUser } = useSession();
   const [tab, setTab] = useState<Tab>('foryou');
@@ -125,26 +143,41 @@ export default function FeedScreen() {
     } finally { setLoading(false); }
   }, [tab, sessionUser]);
   useEffect(() => { void load(); }, [load]);
-  // Bottom of the feed: look for more videos. If none are new, keep looking every so often.
-  const [more, setMore] = useState<'idle' | 'loading' | 'none'>('idle');
+  // Bottom of the feed, like TikTok: pull past the last video, the comet spins while Funtok
+  // looks for more, then the feed moves on to the new videos or slides back if there are none.
+  const [more, setMore] = useState<'idle' | 'loading'>('idle');
   const moreBusy = useRef(false);
+  const videosRef = useRef<FeedVideo[]>([]);
+  videosRef.current = videos;
   useEffect(() => { setMore('idle'); }, [tab]);
-  const loadMore = useCallback(async () => {
-    if (moreBusy.current || tab === 'saved' || tab === 'fire' || offline) return;
+  const loadMore = useCallback(async (): Promise<number> => {
+    if (moreBusy.current || tab === 'saved' || tab === 'fire' || offline) return 0;
     moreBusy.current = true; setMore('loading');
     try {
       const fresh = await fetchFeed(tab, userId);
-      let added = 0;
-      setVideos((list) => {
-        const have = new Set(list.map((v) => v.id));
-        const extra = fresh.filter((v) => !have.has(v.id));
-        added = extra.length;
-        return extra.length ? [...list, ...extra] : list;
-      });
-      await new Promise((r) => setTimeout(r, 400));
-      setMore(added ? 'idle' : 'none');
-    } catch { setMore('none'); } finally { moreBusy.current = false; }
+      const have = new Set(videosRef.current.map((v) => v.id));
+      const extra = fresh.filter((v) => !have.has(v.id));
+      if (extra.length) setVideos((list) => [...list, ...extra.filter((v) => !list.some((x) => x.id === v.id))]);
+      return extra.length;
+    } catch { return 0; } finally { moreBusy.current = false; setMore('idle'); }
   }, [tab, userId, offline]);
+  const listRef = useRef<FlatList<FeedVideo>>(null);
+  const pulling = useRef(false);
+  const pullMore = async (count: number) => {
+    if (pulling.current) return;
+    pulling.current = true;
+    const last = Math.max(0, (count - 1) * step);
+    listRef.current?.scrollToOffset({ offset: last + FOOTER, animated: true });
+    const started = Date.now();
+    const added = offline ? 0 : await loadMore();
+    await new Promise((r) => setTimeout(r, Math.max(0, 900 - (Date.now() - started))));
+    if (added > 0) setTimeout(() => listRef.current?.scrollToOffset({ offset: count * step, animated: true }), 60);
+    else {
+      listRef.current?.scrollToOffset({ offset: last, animated: true });
+      toast(offline ? 'You’re offline' : 'No new videos yet. Check back soon');
+    }
+    pulling.current = false;
+  };
   const hide = (id: string) => setVideos((list) => list.filter((v) => v.id !== id));
   useEffect(() => (tab === 'saved' ? onSavedChange(() => { void savedVideos().then(setVideos); }) : undefined), [tab]);
 
@@ -193,41 +226,41 @@ export default function FeedScreen() {
     </View>
 
     {tab === 'fire' ? <View style={{ flex: 1 }}><FireHub userId={userId} /></View>
-      : loading ? <View style={styles.center}><CometLoader label="Loading videos" /></View>
+      : loading ? <View style={styles.listArea} onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}>{listHeight > 0 && <View style={{ padding: GAP, gap: GAP }}><SkeletonCard height={cardHeight} /></View>}</View>
       : error ? <View style={styles.center}><T style={styles.emptyTitle}>{offline ? 'No internet' : 'Couldn’t load videos'}</T><T style={styles.helper}>{error}</T><Pressable onPress={() => void load()}><T style={styles.retry}>Try again</T></Pressable></View>
       : shown.length === 0 ? <View style={styles.center}>
           <T style={styles.emptyTitle}>{tab === 'saved' ? 'Nothing kept yet' : tab === 'following' && !userId ? 'Sign in to see who you follow' : 'No videos yet'}</T>
           <T style={styles.helper}>{tab === 'saved' ? 'Tap Keep on a video to save it here, even offline.' : 'Be the first to post on the Fun Side.'}</T>
           {tab !== 'saved' && <Pressable style={styles.primaryButton} onPress={() => router.push(userId ? '/upload' : '/auth')}><T style={styles.buttonText}>{userId ? 'Post a video' : 'Sign in'}</T></Pressable>}
         </View>
-      : <FlatList data={shown} keyExtractor={(item) => item.id} showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}
+      : <View style={styles.listArea} onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}>{listHeight > 0 && <FlatList ref={listRef} data={shown} keyExtractor={(item) => item.id} showsVerticalScrollIndicator={false} contentContainerStyle={styles.list}
+          ItemSeparatorComponent={Gap}
+          snapToOffsets={shown.map((_, i) => i * step)} snapToEnd={false} decelerationRate="fast" disableIntervalMomentum
+          onScrollEndDrag={(e) => { if (!search.trim() && tab !== 'saved' && e.nativeEvent.contentOffset.y > (shown.length - 1) * step + 36) void pullMore(shown.length); }}
+          getItemLayout={(_, i) => ({ length: step, offset: GAP + step * i, index: i })}
           windowSize={5} initialNumToRender={2} maxToRenderPerBatch={3} removeClippedSubviews
           onViewableItemsChanged={onViewable} viewabilityConfig={viewConfig}
           onEndReachedThreshold={0.6} onEndReached={() => { if (!search.trim()) void loadMore(); }}
-          ListFooterComponent={tab === 'saved' || search.trim() ? null : <FeedEnd state={more} offline={offline} onMore={() => void loadMore()} />}
-          renderItem={({ item, index }) => <PostCard item={item} active={focused && index === active} mediaHeight={mediaHeight} userId={userId} muted={muted} onToggleMute={() => setMuted((m) => !m)} onOpen={() => open(index)} onHide={() => hide(item.id)} />}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={C.primary} colors={[C.primary]} />} />}
+          ListFooterComponent={tab === 'saved' || search.trim() ? null : <FeedEnd loading={more === 'loading'} offline={offline} />}
+          renderItem={({ item, index }) => <PostCard item={item} active={focused && index === active} cardHeight={cardHeight} userId={userId} muted={muted} onToggleMute={() => setMuted((m) => !m)} onOpen={() => open(index)} onHide={() => hide(item.id)} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={C.primary} colors={[C.primary]} />} />}</View>}
 
     {offline && tab !== 'fire' && tab !== 'saved' && videos.length > 0 && <View pointerEvents="none" style={styles.offlinePill}><T style={styles.offlineText}>Offline · your last {videos.length} videos</T></View>}
   </SafeAreaView>;
 }
 
-/** Shown under the last video: the comet spins while Funtok looks for more. */
-function FeedEnd({ state, offline, onMore }: { state: 'idle' | 'loading' | 'none'; offline: boolean; onMore: () => void }) {
-  useEffect(() => {
-    if (state !== 'none' || offline) return;
-    const t = setInterval(onMore, 25000);
-    return () => clearInterval(t);
-  }, [state, offline]);
+function Gap() { return <View style={{ height: GAP }} />; }
+
+/** Under the last video: shows while you pull up, the comet spins while Funtok looks for more. */
+function FeedEnd({ loading, offline }: { loading: boolean; offline: boolean }) {
   return <View style={styles.feedEnd}>
-    <CometLoader size={40} />
-    <T style={styles.feedEndTitle}>{offline ? 'You’re offline' : state === 'none' ? 'You’ve seen the newest vibes' : 'Finding more vibes…'}</T>
-    {state === 'none' && !offline && <T style={styles.helper}>Still looking. New videos show up here as soon as they’re posted.</T>}
+    <CometLoader size={38} />
+    <T style={styles.feedEndTitle}>{offline ? 'You’re offline' : loading ? 'Finding more vibes…' : 'Pull up for more'}</T>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  feedEnd: { alignItems: 'center', gap: 8, paddingVertical: 28, paddingHorizontal: 24 },
+  feedEnd: { height: FOOTER, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 24 },
   feedEndTitle: { color: C.fg, fontSize: 14, fontWeight: '700', fontFamily: 'body' },
   screen: { flex: 1, backgroundColor: C.bg },
   header: { borderBottomWidth: 1, borderBottomColor: C.border, paddingBottom: 8 },
@@ -241,9 +274,13 @@ const styles = StyleSheet.create({
   pillText: { color: C.muted, fontSize: 13, fontWeight: '600' },
   pillTextOn: { color: C.fg, fontWeight: '700' },
   pillLine: { position: 'absolute', bottom: 3, left: 13, right: 13, height: 2, borderRadius: 1, backgroundColor: C.primary },
-  list: { padding: 12, gap: 14, paddingBottom: 24 },
+  listArea: { flex: 1 },
+  list: { padding: GAP },
+  brokenBox: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#111' },
+  brokenText: { color: C.fg, fontSize: 15, fontWeight: '700' },
+  helperSmall: { color: C.muted, fontSize: 12 },
   card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: 'hidden' },
-  media: { backgroundColor: '#111', overflow: 'hidden' },
+  media: { flex: 1, backgroundColor: '#111', overflow: 'hidden' },
   loader: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   chips: { position: 'absolute', top: 10, left: 10, right: 10, flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '62%', height: 28, paddingHorizontal: 10, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.55)' },

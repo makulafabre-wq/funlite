@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, FlatList, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Animated, FlatList, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -12,6 +13,24 @@ import { avatarUrl } from '../lib/avatar';
 import type { FeedVideo } from '../lib/feed';
 import { formatCount, useVideoActions } from '../lib/videoActions';
 import { notInterested } from '../lib/taste';
+import { saveVideoToPhone, toast } from '../lib/download';
+import { isImageKit } from '../lib/videoSource';
+
+/** "now", "5m", "3h", "2d", "4w", then the date. */
+export function timeAgo(iso?: string | null) {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 604800) return `${Math.floor(s / 86400)}d`;
+  if (s < 2419200) return `${Math.floor(s / 604800)}w`;
+  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+export const videoLink = (item: FeedVideo) => `https://funtok-africa.lovable.app/video/${item.id}`;
 
 /** Shared pieces of a Funtok post: creator row, caption, action row and comments. */
 export const P = {
@@ -92,7 +111,7 @@ export function openSound(item: FeedVideo) {
   router.push({ pathname: '/sound', params: s.original ? { name: s.label, creator: item.user_id } : { name: s.label } });
 }
 
-export function PostInfo({ item, userId, a, onDark }: { item: FeedVideo; userId?: string; a: Actions; onDark?: boolean }) {
+export function PostInfo({ item, userId, a, onDark, lines }: { item: FeedVideo; userId?: string; a: Actions; onDark?: boolean; lines?: number }) {
   const username = item.profiles?.username ?? 'funtok';
   const { words, tags } = splitCaption(item.caption ?? '');
   const shadow = onDark ? styles.shadow : null;
@@ -102,14 +121,14 @@ export function PostInfo({ item, userId, a, onDark }: { item: FeedVideo; userId?
         <Avatar path={item.profiles?.avatar_url} name={username} size={36} />
         <View style={{ flexShrink: 1 }}>
           <Text allowFontScaling={false} numberOfLines={1} style={[styles.creator, shadow]}>@{username}</Text>
-          <View style={styles.eyesRow}><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} views</Text></View>
+          <View style={styles.eyesRow}><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} views{item.created_at ? ` · ${timeAgo(item.created_at)}` : ''}</Text></View>
         </View>
       </Pressable>
       {userId !== item.user_id && <Pressable onPress={() => void a.toggleFollow()} style={[styles.follow, a.following && styles.following]} accessibilityLabel={a.following ? `Unfollow ${username}` : `Follow ${username}`}>
         <Text allowFontScaling={false} style={[styles.followText, a.following && { color: P.muted }]}>{a.following ? 'Following' : 'Follow'}</Text>
       </Pressable>}
     </View>
-    {!!words && <Text allowFontScaling={false} numberOfLines={onDark ? 2 : 3} style={[styles.caption, shadow]}>{words}</Text>}
+    {!!words && <Text allowFontScaling={false} numberOfLines={lines ?? (onDark ? 2 : 3)} style={[styles.caption, shadow]}>{words}</Text>}
     {tags.length > 0 && <Text allowFontScaling={false} numberOfLines={1} style={[styles.tags, shadow]}>{tags.join(' ')}</Text>}
     {onDark && <Pressable onPress={() => openSound(item)} style={styles.soundRow} hitSlop={6} accessibilityLabel="Open sound">
       <Feather name="music" size={12} color={P.fg} /><Text allowFontScaling={false} numberOfLines={1} style={[styles.soundText, shadow]}>{soundOf(item).label}</Text>
@@ -135,6 +154,10 @@ export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedV
     void a.toggleLike();
   };
   const word = (n: number | null | undefined, w: string) => (n ? formatCount(n) : w);
+  const confirmDelete = () => Alert.alert('Delete this video?', 'It will be removed from Funtok for everyone. You can’t undo this.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: () => { void a.deleteVideo().then((ok) => { if (ok) { onHide?.(); toast('Video deleted'); } else Alert.alert('Couldn’t delete', 'Check your internet and try again.'); }); } },
+  ]);
   return <View style={styles.actions}>
     {hint && <BigUpHint onClose={closeHint} />}
     <Pressable onPress={glow} style={styles.action} hitSlop={6} accessibilityLabel={a.liked ? 'Take back your Big up' : 'Give a Big up'}>
@@ -166,8 +189,14 @@ export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedV
       { label: 'Pass outside Funtok', icon: 'share-2', onPress: () => void a.shareOutside() },
     ]} />
     <Sheet visible={moreOpen} title="This video" onClose={() => setMoreOpen(false)} options={[
+      ...(isImageKit(item.bunny_video_id) ? [{ label: 'Save to phone', icon: 'download' as const, onPress: () => void saveVideoToPhone(item) }] : []),
+      { label: a.saved ? 'Remove from Kept' : 'Keep in Funtok', icon: 'bookmark', onPress: () => void a.toggleSave() },
+      { label: 'Copy link', icon: 'link', onPress: () => { void Clipboard.setStringAsync(videoLink(item)).then(() => toast('Link copied')); } },
+      { label: 'Pass outside Funtok', icon: 'share-2', onPress: () => void a.shareOutside() },
       { label: 'Open this sound', icon: 'music', onPress: () => openSound(item) },
-      { label: 'Not interested', icon: 'eye-off', onPress: () => { void notInterested(item); onHide?.(); } },
+      { label: 'View creator', icon: 'user', onPress: a.openProfile },
+      ...(userId !== item.user_id ? [{ label: 'Not interested', icon: 'eye-off' as const, onPress: () => { void notInterested(item); onHide?.(); toast('You’ll see fewer videos like this'); } }] : []),
+      ...(userId && userId === item.user_id ? [{ label: 'Delete video', icon: 'trash-2' as const, danger: true, onPress: () => confirmDelete() }] : []),
     ]} />
   </View>;
 }

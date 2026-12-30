@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { FlameIcon, ShuffleIcon, UsersIcon } from './ColorIcons';
 import { useEffect, useState } from 'react';
-import { Alert, ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ActivityIndicator, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './AppText';
 import { router } from 'expo-router';
 import { supabase } from '../lib/supabase';
@@ -71,7 +71,7 @@ export function FireHub({ userId }: { userId?: string }) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <View style={styles.content}>
       <View style={styles.heading}>
         <FlameIcon size={25} color={PINK} />
         <Text allowFontScaling={false} style={styles.title}>Fire Live</Text>
@@ -100,7 +100,7 @@ export function FireHub({ userId }: { userId?: string }) {
       {loading ? <ActivityIndicator color={PINK} /> : rooms.length === 0 ? <View style={styles.emptyLive}>
         <MaterialCommunityIcons name="broadcast" size={24} color="#97989F" />
         <Text allowFontScaling={false} style={styles.emptyText}>No battles live right now.</Text>
-      </View> : <View style={styles.roomList}>{rooms.map((room) => {
+      </View> : <FlatList style={{ flex: 1 }} data={rooms} keyExtractor={(room) => room.id} contentContainerStyle={styles.roomList} showsVerticalScrollIndicator={false} overScrollMode="never" bounces={false} renderItem={({ item: room }) => {
         const host = profiles[room.host_id];
         const guest = room.guest_id ? profiles[room.guest_id] : null;
         return <View key={room.id} style={styles.roomRow}>
@@ -111,13 +111,13 @@ export function FireHub({ userId }: { userId?: string }) {
           <View style={styles.roomCopy}><Text allowFontScaling={false} style={styles.roomName}>@{host?.username || 'Creator'}{guest ? ` vs @${guest.username}` : ''}</Text><Text allowFontScaling={false} style={styles.roomVotes}>{room.host_votes} - {room.guest_votes}</Text></View>
           <Pressable disabled={!!joining} onPress={() => void watch(room.id)} style={styles.watchButton}><Text allowFontScaling={false} style={styles.watchText}>Watch</Text></Pressable>
         </View>;
-      })}</View>}
-    </ScrollView>
+      }} />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 16, paddingTop: 112, paddingBottom: 92 },
+  content: { flex: 1, paddingHorizontal: 16, paddingTop: 18 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 20 },
   title: { fontFamily: 'display', color: '#fff', fontSize: 24, fontWeight: '800' },
   cards: { flexDirection: 'row', gap: 12 },
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   sectionTitle: { color: '#a9a4b3', fontSize: 12, fontWeight: '700', letterSpacing: 0.7, marginTop: 30, marginBottom: 8 },
   emptyLive: { minHeight: 104, alignItems: 'center', justifyContent: 'center', gap: 8 },
   emptyText: { color: '#aaa6b4', fontSize: 13 },
-  roomList: { gap: 8 },
+  roomList: { gap: 8, paddingBottom: 16 },
   roomRow: { minHeight: 68, borderRadius: 14, backgroundColor: '#0D0D0F', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10 },
   roomAvatars: { width: 62, height: 44, flexDirection: 'row', alignItems: 'center' },
   roomAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#1A1B1E', borderWidth: 2, borderColor: '#0D0D0F' },

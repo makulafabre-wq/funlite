@@ -18,6 +18,7 @@ import { CometLoader } from '../../components/CometLoader';
 import { ProgressLine } from '../../components/ProgressLine';
 import { getSessionSafe } from '../../lib/session';
 import { usePlayback } from '../../lib/playback';
+import { PlayBadge } from '../../components/PlayBadge';
 
 const select = '*, profiles(username, display_name, avatar_url)';
 
@@ -81,6 +82,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [broken, setBroken] = useState(false);
   const lastTap = useRef(0);
   const single = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (single.current) clearTimeout(single.current); }, []);
@@ -113,10 +115,11 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
 
   return <View style={{ height, width, backgroundColor: '#000' }}>
     {!ready && <Image source={{ uri: coverUrl(item.bunny_video_id) }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-    {near && <ClipPlayer id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
-    {active && (!ready || (buffering && !paused)) && <View pointerEvents="none" style={styles.center}><CometLoader /></View>}
+    {near && !broken && <ClipPlayer onError={() => setBroken(true)} id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
+    {active && !broken && (!ready || (buffering && !paused)) && <View pointerEvents="none" style={styles.center}><CometLoader /></View>}
     <Pressable style={StyleSheet.absoluteFill} onPress={onTap} accessibilityLabel="Tap to pause, double tap to hide buttons" />
-    {paused && <View pointerEvents="none" style={styles.center}><Feather name="play" size={56} color="rgba(255,255,255,0.85)" /></View>}
+    {active && !broken && <PlayBadge paused={paused} />}
+    {broken && <View pointerEvents="none" style={styles.center}><Feather name="film" size={30} color="#97989F" /><Text allowFontScaling={false} style={styles.brokenText}>This video isn’t available</Text><Text allowFontScaling={false} style={styles.brokenHelp}>Swipe up for the next one</Text></View>}
     {!clean && <LinearGradient pointerEvents="box-none" colors={['transparent', 'rgba(0,0,0,0.85)']} style={[styles.bottom, { paddingBottom: 16 + insets.bottom }]}>
       <PostInfo item={item} userId={userId} a={a} onDark />
       <View style={styles.divider} />
@@ -127,11 +130,15 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
   </View>;
 }
 
-function ClipPlayer({ id, playing, muted, onReady, playerRef, onPlayer }: { id: string; playing: boolean; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null }; onPlayer: (p: VideoPlayer | null) => void }) {
+function ClipPlayer({ id, playing, muted, onReady, onError, playerRef, onPlayer }: { onError: () => void; id: string; playing: boolean; muted: boolean; onReady: () => void; playerRef: { current: VideoPlayer | null }; onPlayer: (p: VideoPlayer | null) => void }) {
   const player = useVideoPlayer({ uri: videoUrl(id), useCaching: true }, (p) => { p.loop = true; });
   useEffect(() => { playerRef.current = player; onPlayer(player); return () => { playerRef.current = null; onPlayer(null); }; }, [player]);
   useEffect(() => { if (playing) player.play(); else player.pause(); }, [playing, player]);
   useEffect(() => { player.muted = muted; }, [muted, player]);
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => { if (status === 'error') onError(); });
+    return () => sub.remove();
+  }, [player]);
   return <VideoView pointerEvents="none" player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} onFirstFrameRender={onReady} />;
 }
 
@@ -141,5 +148,7 @@ const styles = StyleSheet.create({
   round: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingTop: 60, gap: 12 },
+  brokenText: { color: '#F8F8F8', fontSize: 16, fontWeight: '700', marginTop: 10 },
+  brokenHelp: { color: '#97989F', fontSize: 13, marginTop: 4 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.18)' },
 });
