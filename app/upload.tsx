@@ -8,6 +8,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/AppText';
 import { supabase } from '../lib/supabase';
+import { compressVideo, mb, stopCompression } from '../lib/compress';
 import { IMAGEKIT, IMAGEKIT_FOLDER, coverUrl, newImageKitId, uploadTicketUrl } from '../lib/videoSource';
 import { clearDraft, readDraft, saveDraft } from '../lib/postDraft';
 
@@ -68,6 +69,9 @@ export default function UploadScreen() {
   const [draftNote, setDraftNote] = useState('');
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const cancelled = useRef(false);
+  const [phase, setPhase] = useState<'compress' | 'upload'>('upload');
+  const [saving, setSaving] = useState('');
+  const compressId = useRef<string | null>(null);
   const dirty = useRef(false);
 
   // Bring back a saved draft when the page opens.
@@ -142,7 +146,7 @@ export default function UploadScreen() {
   }, [busy, asset, caption, location, soundName, everyone, allowComments, allowDuet]);
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', leave); return () => sub.remove(); }, [leave]);
 
-  const cancelUpload = () => { cancelled.current = true; xhrRef.current?.abort(); };
+  const cancelUpload = () => { cancelled.current = true; stopCompression(compressId.current); xhrRef.current?.abort(); };
 
   const post = async () => {
     if (!asset || busy) return;
@@ -151,8 +155,15 @@ export default function UploadScreen() {
     if (!session.session) { router.push('/auth'); return; }
     const ticketUrl = uploadTicketUrl();
     if (!ticketUrl) { Alert.alert('Posting is not set up yet', 'Run the "Apply Funtok ImageKit posting" workflow, then build the app again.'); return; }
-    cancelled.current = false; setBusy(true); setProgress(0);
+    cancelled.current = false; setBusy(true); setProgress(0); setSaving('');
     try {
+      // 1. Shrink the video on the phone so it uploads faster and plays on less data.
+      setPhase('compress');
+      const small = await compressVideo(asset.uri, asset.fileSize, setProgress, (id) => { compressId.current = id; });
+      compressId.current = null;
+      if (cancelled.current) throw new Error('cancelled');
+      if (!small.skipped && small.before && small.after) setSaving(`${mb(small.before)} → ${mb(small.after)}`);
+      setPhase('upload'); setProgress(0);
       const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' })
         .catch(() => { throw new Error('No internet. Connect and tap Post again — your post is still here.'); });
       if (ticketResponse.status === 401) throw new Error('Please sign in again, then post.');
@@ -160,7 +171,7 @@ export default function UploadScreen() {
       const ticket = await ticketResponse.json() as { token: string; expire: number; signature: string; publicKey: string; folder?: string };
       const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const form = new FormData();
-      form.append('file', { uri: asset.uri, name: `${name}.mp4`, type: asset.mimeType || 'video/mp4' } as unknown as Blob);
+      form.append('file', { uri: small.uri, name: `${name}.mp4`, type: small.skipped ? (asset.mimeType || 'video/mp4') : 'video/mp4' } as unknown as Blob);
       form.append('fileName', `${name}.mp4`);
       form.append('folder', ticket.folder || IMAGEKIT_FOLDER);
       form.append('useUniqueFileName', 'false');
@@ -207,7 +218,7 @@ export default function UploadScreen() {
     } catch (error) {
       if (cancelled.current) setDraftNote('Upload cancelled');
       else Alert.alert('Could not post', error instanceof Error ? error.message : 'Please try again.');
-    } finally { xhrRef.current = null; setBusy(false); setProgress(0); }
+    } finally { xhrRef.current = null; compressId.current = null; setBusy(false); setProgress(0); setPhase('upload'); }
   };
 
   const tooBig = (asset?.fileSize ?? 0) / 1024 / 1024 > BIG_MB;
@@ -229,7 +240,7 @@ export default function UploadScreen() {
           <View style={styles.previewSide}>
             <Text allowFontScaling={false} style={styles.fileName} numberOfLines={2}>{asset.fileName || 'Your video'}</Text>
             <Text allowFontScaling={false} style={styles.meta}>{[fmtTime(asset.duration), fmtSize(asset.fileSize)].filter(Boolean).join(' · ')}</Text>
-            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file — use Wi-Fi if you can.</Text>}
+            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file. Funtok will make it smaller before posting.</Text>}
             {!!draftNote && <Text allowFontScaling={false} style={styles.note}>{draftNote}</Text>}
             <Pressable disabled={busy} onPress={() => void choose()} style={styles.smallBtn}><Feather name="film" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Change</Text></Pressable>
             <Pressable disabled={busy} onPress={() => void record()} style={styles.smallBtn}><Feather name="video" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Record new</Text></Pressable>
@@ -288,8 +299,8 @@ export default function UploadScreen() {
       {busy ? <View>
         <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max(3, pct)}%` }]} /></View>
         <View style={styles.busyRow}>
-          <Text allowFontScaling={false} style={styles.busyText}>{progress >= 1 ? 'Finishing…' : progress > 0 ? `Uploading ${pct}%` : 'Getting ready…'}</Text>
-          {progress < 1 && <Pressable onPress={cancelUpload} hitSlop={10}><Text allowFontScaling={false} style={styles.cancel}>Cancel</Text></Pressable>}
+          <Text allowFontScaling={false} style={styles.busyText}>{phase === 'compress' ? (progress > 0 ? `Making it smaller ${pct}%` : 'Getting ready…') : progress >= 1 ? 'Finishing…' : progress > 0 ? `Uploading ${pct}%${saving ? ` · ${saving}` : ''}` : saving ? `Smaller: ${saving}` : 'Getting ready…'}</Text>
+          {(phase === 'compress' || progress < 1) && <Pressable onPress={cancelUpload} hitSlop={10}><Text allowFontScaling={false} style={styles.cancel}>Cancel</Text></Pressable>}
         </View>
       </View> : <Pressable disabled={!asset} onPress={() => void post()} style={[styles.post, !asset && { opacity: 0.45 }]}>
         <Feather name="send" size={18} color="#fff" /><Text allowFontScaling={false} style={styles.postText}>{asset ? 'Post' : 'Pick a video to post'}</Text>
