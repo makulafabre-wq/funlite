@@ -24,6 +24,7 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { usePlayback } from '../../lib/playback';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { toast } from '../../lib/download';
+import { VideoOptions } from '../../components/VideoOptions';
 
 /** Height of the comet that shows when you pull past the last video. */
 const FOOTER = 110;
@@ -55,6 +56,7 @@ function CardVideo({ id, muted, onReady, onError, playerRef, onPlayer }: { id: s
 function PostCard({ item, active, cardHeight, userId, muted, onToggleMute, onOpen, onHide }: { item: FeedVideo; active: boolean; cardHeight: number; userId?: string; muted: boolean; onToggleMute: () => void; onOpen: () => void; onHide: () => void }) {
   const a = useVideoActions(item, userId);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => { if (!active) setReady(false); }, [active]);
   // Count a real view: how long this card played and how much of the video that was.
@@ -75,7 +77,7 @@ function PostCard({ item, active, cardHeight, userId, muted, onToggleMute, onOpe
   // A video that can't play is skipped: the card says so for a moment, then leaves the feed.
   useEffect(() => { if (!broken) return; const t = setTimeout(onHide, 1800); return () => clearTimeout(t); }, [broken]);
   return <View style={[styles.card, { height: cardHeight }]}>
-    <Pressable onPress={onOpen} style={styles.media} accessibilityLabel="Watch full screen">
+    <Pressable onPress={onOpen} onLongPress={() => setOptionsOpen(true)} delayLongPress={350} style={styles.media} accessibilityLabel="Watch full screen. Long press for options">
       <Image source={{ uri: thumb(item.bunny_video_id) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
       {active && !broken && <CardVideo id={item.bunny_video_id} muted={muted} onError={() => setBroken(true)} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
       {active && !broken && (!ready || buffering) && <View pointerEvents="none" style={styles.loader}><CometLoader size={46} /></View>}
@@ -96,6 +98,7 @@ function PostCard({ item, active, cardHeight, userId, muted, onToggleMute, onOpe
       <ActionRow item={item} userId={userId} a={a} onComments={() => setCommentsOpen(true)} onHide={onHide} />
     </View>
     <CommentsSheet item={item} userId={userId} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
+    <VideoOptions item={item} userId={userId} a={a} visible={optionsOpen} onClose={() => setOptionsOpen(false)} onHide={onHide} player={active ? player : null} />
   </View>;
 }
 
@@ -143,7 +146,7 @@ export default function FeedScreen() {
     } finally { setLoading(false); }
   }, [tab, sessionUser]);
   useEffect(() => { void load(); }, [load]);
-  // Bottom of the feed, like TikTok: pull past the last video, the comet spins while Funtok
+  // Bottom of the feed, like TikTok: pull past the last video, the comet spins while Streamy
   // looks for more, then the feed moves on to the new videos or slides back if there are none.
   const [more, setMore] = useState<'idle' | 'loading'>('idle');
   const moreBusy = useRef(false);
@@ -251,7 +254,7 @@ export default function FeedScreen() {
 
 function Gap() { return <View style={{ height: GAP }} />; }
 
-/** Under the last video: shows while you pull up, the comet spins while Funtok looks for more. */
+/** Under the last video: shows while you pull up, the comet spins while Streamy looks for more. */
 function FeedEnd({ loading, offline }: { loading: boolean; offline: boolean }) {
   return <View style={styles.feedEnd}>
     <CometLoader size={38} />

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Funtok",
+    "name": "Streamy",
     "slug": "funlite",
     "scheme": [
       "funtok",
@@ -16,17 +16,17 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/icon.png",
-          "imageWidth": 220,
+          "image": "./assets/splash-logo.png",
+          "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#090a1d"
+          "backgroundColor": "#000000"
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Funtok to select videos to share.",
-          "cameraPermission": "Allow Funtok to record videos."
+          "photosPermission": "Allow Streamy to select videos to share.",
+          "cameraPermission": "Allow Streamy to record videos."
         }
       ],
       [
@@ -40,8 +40,8 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "Allow Funtok to use your camera for Fire lives.",
-          "microphonePermission": "Allow Funtok to use your microphone for Fire lives."
+          "cameraPermission": "Allow Streamy to use your camera for Fire lives.",
+          "microphonePermission": "Allow Streamy to use your microphone for Fire lives."
         }
       ],
       [
@@ -70,21 +70,21 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow Funtok to record voice notes."
+          "microphonePermission": "Allow Streamy to record voice notes."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Funtok to share your location in chat."
+          "locationWhenInUsePermission": "Allow Streamy to share your location in chat."
         }
       ],
       "./plugins/withFullscreenSplash",
       [
         "expo-media-library",
         {
-          "photosPermission": "Allow Funtok to save videos to your gallery.",
-          "savePhotosPermission": "Allow Funtok to save videos to your gallery.",
+          "photosPermission": "Allow Streamy to save videos to your gallery.",
+          "savePhotosPermission": "Allow Streamy to save videos to your gallery.",
           "isAccessMediaLocationEnabled": false
         }
       ]
@@ -99,7 +99,7 @@
       "minSdkVersion": 21,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0b0d1e"
+        "backgroundColor": "#161617"
       },
       "permissions": [
         "android.permission.INTERNET",

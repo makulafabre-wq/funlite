@@ -66,7 +66,7 @@ function preview(m: Partial<Message> & { text?: string | null }) {
   if (t) return t;
   if (m.image_url) return '📷 Photo';
   if (m.audio_url) return '🎤 Voice message';
-  if (m.video_share_id) return '🎬 Funtok video';
+  if (m.video_share_id) return '🎬 Streamy video';
   if (m.file_url) return `📎 ${m.file_name || 'File'}`;
   return '';
 }
@@ -135,7 +135,7 @@ export default function ChatScreen() {
       const mine = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id === me);
       const other = (members ?? []).find((m) => m.conversation_id === c.id && m.user_id !== me);
       const p = other ? byId[other.user_id] : undefined;
-      return { id: c.id, last_message: c.last_message ?? '', last_at: c.last_at ?? '', other_id: other?.user_id ?? '', name: p?.chat_display_name || p?.display_name || p?.username || 'Funtok friend', username: p?.username ?? '', avatar: other ? avatars[other.user_id] ?? null : null, unread: mine?.unread ?? 0, otherReadAt: other?.last_read_at ?? null, otherTypingAt: other?.typing_at ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null };
+      return { id: c.id, last_message: c.last_message ?? '', last_at: c.last_at ?? '', other_id: other?.user_id ?? '', name: p?.chat_display_name || p?.display_name || p?.username || 'Streamy friend', username: p?.username ?? '', avatar: other ? avatars[other.user_id] ?? null : null, unread: mine?.unread ?? 0, otherReadAt: other?.last_read_at ?? null, otherTypingAt: other?.typing_at ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null };
     }).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''));
     setConversations(list);
     writeCache(`chats2:${me}`, list.map((c) => ({ ...c, avatar: c.avatar && /^(https?|file):/.test(c.avatar) ? c.avatar : null })));
@@ -183,7 +183,7 @@ export default function ChatScreen() {
     const username = newName.trim().replace(/^@/, '');
     if (!username) return;
     const { data: person } = await supabase.from('profiles').select('id').ilike('username', username).maybeSingle();
-    if (!person) { setNote('No Funtok user with that username.'); return; }
+    if (!person) { setNote('No Streamy user with that username.'); return; }
     const { data: id, error } = await supabase.rpc('start_conversation', { _other: person.id });
     if (error || !id) { setNote(isOffline(error) ? 'You need internet to start a new chat.' : 'Couldn’t start that chat.'); return; }
     setNewName(''); setAdding(false); setNote(''); setSelected(id as string); void load().catch(() => undefined);
@@ -229,7 +229,7 @@ export default function ChatScreen() {
             const count = f === 'Unread' ? conversations.filter((c) => c.unread > 0 && !prefs.archived.includes(c.id)).length : f === 'Archived' ? prefs.archived.length : 0;
             return <Pressable key={f} onPress={() => setFilter(f)} style={[styles.filterChip, filter === f && styles.filterChipActive]}><Text allowFontScaling={false} style={[styles.filterLabel, filter === f && styles.filterLabelActive]}>{f}{count ? ` ${count}` : ''}</Text></Pressable>;
           })}</ScrollView>
-          {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} autoFocus value={newName} onChangeText={setNewName} onSubmitEditing={() => void startChat()} placeholder="Funtok username, e.g. @brian" placeholderTextColor={MUTED} autoCapitalize="none" style={styles.newInput} /><Pressable style={styles.goButton} onPress={() => void startChat()}><Feather name="arrow-right" size={20} color="#fff" /></Pressable></View>}
+          {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} autoFocus value={newName} onChangeText={setNewName} onSubmitEditing={() => void startChat()} placeholder="Streamy username, e.g. @brian" placeholderTextColor={MUTED} autoCapitalize="none" style={styles.newInput} /><Pressable style={styles.goButton} onPress={() => void startChat()}><Feather name="arrow-right" size={20} color="#fff" /></Pressable></View>}
           {!!note && <Text allowFontScaling={false} style={styles.note}>{note}</Text>}
         </>}
         ListEmptyComponent={<View style={styles.emptyList}><Text allowFontScaling={false} style={styles.emptyTitle}>{filter === 'All' ? 'No chats yet' : `No ${filter.toLowerCase()} chats`}</Text>{filter === 'All' && <Text allowFontScaling={false} style={styles.subtitle}>Tap the green button to message someone by username.</Text>}</View>}
@@ -290,7 +290,7 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
     if (!o) return;
     const { data: p } = await supabase.from('profiles').select('username,display_name,chat_display_name,chat_avatar_url,avatar_url,chat_last_seen_at,chat_online_until').eq('id', o.user_id).maybeSingle();
     const avatar = p ? await avatarUrl(supabase, p.chat_avatar_url || p.avatar_url).catch(() => null) : null;
-    setOther((old) => ({ ...(old ?? { id: cid, last_message: '', last_at: '', unread: 0 } as Conversation), other_id: o.user_id, otherReadAt: o.last_read_at, otherTypingAt: o.typing_at, name: p?.chat_display_name || p?.display_name || p?.username || old?.name || 'Funtok friend', username: p?.username ?? '', avatar: avatar ?? old?.avatar ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null }));
+    setOther((old) => ({ ...(old ?? { id: cid, last_message: '', last_at: '', unread: 0 } as Conversation), other_id: o.user_id, otherReadAt: o.last_read_at, otherTypingAt: o.typing_at, name: p?.chat_display_name || p?.display_name || p?.username || old?.name || 'Streamy friend', username: p?.username ?? '', avatar: avatar ?? old?.avatar ?? null, onlineUntil: p?.chat_online_until ?? null, lastSeenAt: p?.chat_last_seen_at ?? null }));
   }, [cid, me]);
 
   const load = useCallback(async () => {
@@ -416,7 +416,7 @@ function Thread({ cid, me, convo, onBack }: { cid: string; me: string; convo?: C
   const msgOptions = (m: Message): SheetOption[] => [
     { label: 'Reply', icon: 'corner-up-left', onPress: () => setReply(m) },
     ...(preview(m) ? [{ label: 'Copy', icon: 'copy' as const, onPress: () => { void Clipboard.setStringAsync((m.text ?? '').replace(/^↪ [^\n]*\n/, '')); setNote('Copied'); setTimeout(() => setNote(''), 1200); } }] : []),
-    { label: 'Share', icon: 'share-2', onPress: () => void Share.share({ message: preview(m) || 'Funtok message' }) },
+    { label: 'Share', icon: 'share-2', onPress: () => void Share.share({ message: preview(m) || 'Streamy message' }) },
     { label: 'Delete for me', icon: 'trash-2', danger: true, onPress: () => updatePrefs(me, (p) => ({ ...p, hidden: [...p.hidden, m.id].slice(-2000) })) },
   ];
   const chatOptions: SheetOption[] = [
@@ -488,7 +488,7 @@ function Bubble({ m, mine, read, onLongPress }: { m: Message; mine: boolean; rea
     {!!m.image_url && (img ? <Pressable onPress={() => setViewing(true)} onLongPress={onLongPress}><Image source={{ uri: img }} style={styles.photo} /></Pressable> : <View style={[styles.photo, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={MUTED} /></View>)}
     {!!m.audio_url && <VoicePlayer uri={audio} mine={mine} />}
     {!!m.file_url && <Pressable style={styles.attachment} onPress={() => file && void openFileNatively(file, m.file_name)}><Feather name="file" size={16} color={FG} /><Text allowFontScaling={false} numberOfLines={1} style={styles.message}>{m.file_name || 'File'}</Text></Pressable>}
-    {!!m.video_share_id && <Pressable style={styles.attachment} onPress={() => m.video_share_id && router.push({ pathname: '/video/[id]', params: { id: m.video_share_id } })} onLongPress={onLongPress}><Feather name="film" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.message}>Funtok video</Text></Pressable>}
+    {!!m.video_share_id && <Pressable style={styles.attachment} onPress={() => m.video_share_id && router.push({ pathname: '/video/[id]', params: { id: m.video_share_id } })} onLongPress={onLongPress}><Feather name="film" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.message}>Streamy video</Text></Pressable>}
     {place && <LocationCard lat={place.lat} lng={place.lng} onLongPress={onLongPress} />}
     {viewing && <PhotoViewer uri={img} onClose={() => setViewing(false)} />}
     <View style={[styles.bubbleFoot, !!m.image_url && !body && styles.photoFoot]}>

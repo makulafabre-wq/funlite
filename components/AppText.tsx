@@ -2,7 +2,7 @@ import { forwardRef } from 'react';
 import { StyleSheet, Text as RNText, TextInput as RNTextInput, type TextInputProps, type TextProps, type TextStyle } from 'react-native';
 
 /**
- * Funtok's text, in the same fonts as the web app: DM Sans for normal text and
+ * Streamy's text, in the same fonts as the web app: DM Sans for normal text and
  * Unbounded for headings (give a style `fontFamily: 'display'`). The fonts are
  * built into the APK, so they work offline and on old phones.
  */

@@ -100,7 +100,7 @@ export default function FireRoomScreen() {
     const { error } = await supabase.from('fire_reports').insert({ room_id: roomId, reporter_id: userId, reason: reason.trim().slice(0, 1000) });
     setBusy(false);
     if (error) Alert.alert('Report not sent', 'Please try again.');
-    else { setReporting(false); setReason(''); Alert.alert('Thanks', 'Your report was sent to the Funtok team.'); }
+    else { setReporting(false); setReason(''); Alert.alert('Thanks', 'Your report was sent to the Streamy team.'); }
   };
 
   const battle = room?.mode === 'battle';

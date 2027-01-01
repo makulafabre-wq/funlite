@@ -42,7 +42,7 @@ async function takePasswordResetMarker() {
  * sign-in link or password reset). Returns where the app should go next.
  */
 export async function completeAuthFromParams(params: ReturnType<typeof authParams>): Promise<{ ok: true; next: '/' | '/new-password' } | { ok: false; message: string }> {
-  if (!supabase) return { ok: false, message: 'Funtok isn’t connected yet. Please update the app.' };
+  if (!supabase) return { ok: false, message: 'Streamy isn’t connected yet. Please update the app.' };
   if (params.error) return { ok: false, message: friendlyAuthError({ message: params.error }) };
   try {
     if (params.accessToken && params.refreshToken) {
@@ -62,13 +62,13 @@ export async function completeAuthFromParams(params: ReturnType<typeof authParam
   }
 }
 
-/** Funtok-style messages instead of raw server errors. */
+/** Streamy-style messages instead of raw server errors. */
 export function friendlyAuthError(error: unknown) {
   const e = (error ?? {}) as { message?: string; code?: string; status?: number };
   const message = String(e.message ?? '').toLowerCase();
   if (e.code === 'invalid_credentials' || message.includes('invalid login credentials')) return 'That email and password don’t match. Try again, or tap “Forgot password?”. If you joined with Google, use Continue with Google.';
   if (e.code === 'email_not_confirmed' || message.includes('email not confirmed')) return 'Confirm your email first. We sent you a link.';
-  if (e.code === 'user_already_exists' || message.includes('already registered')) return 'This email already has a Funtok account. Sign in instead.';
+  if (e.code === 'user_already_exists' || message.includes('already registered')) return 'This email already has a Streamy account. Sign in instead.';
   if (e.code === 'weak_password' || message.includes('password should')) return 'Pick a stronger password. Use at least 6 characters.';
   if (e.status === 429 || message.includes('rate limit') || message.includes('security purposes')) return 'Too many tries. Wait a minute and try again.';
   if (message.includes('expired') || message.includes('invalid') && message.includes('token')) return 'This link has expired. Ask for a new one.';

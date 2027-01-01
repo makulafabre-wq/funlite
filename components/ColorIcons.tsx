@@ -45,7 +45,7 @@ export function UsersIcon({ size = 24, color, strokeWidth = 2 }: P) {
   </Svg>;
 }
 
-/** Funtok "Glow": a solid little sun. White normally, orange once you glow a video. */
+/** Streamy "Glow": a solid little sun. White normally, orange once you glow a video. */
 export function GlowIcon({ size = 24, color, fill = 'none', strokeWidth = 2 }: P) {
   return <Svg {...base(size, color, 'none', strokeWidth)}>
     <Circle cx={12} cy={12} r={4.2} fill={fill} />
@@ -54,7 +54,7 @@ export function GlowIcon({ size = 24, color, fill = 'none', strokeWidth = 2 }: P
 }
 
 /**
- * Funtok "Big up": a solid raised fist. White normally, orange once you give a Big up.
+ * Streamy "Big up": a solid raised fist. White normally, orange once you give a Big up.
  * `gap` is the thin line between fingers; it matches the dark card behind it.
  */
 export function FistIcon({ size = 24, color, gap = '#0D0D0F' }: { size?: number; color: string; gap?: string }) {

@@ -55,7 +55,7 @@ export function useVideoActions(item: FeedVideo, userId?: string) {
 
   const shareOutside = async () => {
     if (supabase) void supabase.rpc('record_share', { _video_id: item.id });
-    await Share.share({ message: `Watch ${item.caption || 'this Funtok video'} — https://funtok-africa.lovable.app/video/${item.id}` });
+    await Share.share({ message: `Watch ${item.caption || 'this Streamy video'} — https://funtok-africa.lovable.app/video/${item.id}` });
   };
   const sendInChat = () => router.navigate({ pathname: '/chat', params: { video: item.bunny_video_id, videoRow: item.id } });
   const chatCreator = () => {

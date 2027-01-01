@@ -4,7 +4,7 @@ import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Text } from './AppText';
 
 /**
- * Funtok's Fluid Comet Ribbon (same as the web app): a pink-to-purple ribbon that spins
+ * Streamy's Fluid Comet Ribbon (same as the web app): a pink-to-purple ribbon that spins
  * once a second with a soft glow. Drawn as SVG so it looks the same on every Android.
  */
 export function CometLoader({ size = 48, label }: { size?: number; label?: string }) {

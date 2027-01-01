@@ -10,7 +10,7 @@ export async function openFileNatively(url: string, name?: string | null) {
     const { uri, status } = await FileSystem.downloadAsync(url, target);
     if (status >= 400) throw new Error(String(status));
     if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { dialogTitle: name || 'Open file' });
-    else Alert.alert('Saved', 'The file was saved inside Funtok.');
+    else Alert.alert('Saved', 'The file was saved inside Streamy.');
   } catch {
     Alert.alert('Could not open file', 'Check your internet and try again.');
   }

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { FeedVideo } from './feed';
 
 /**
- * Funtok keeps what you already loaded on the phone, like WhatsApp and
+ * Streamy keeps what you already loaded on the phone, like WhatsApp and
  * TikTok: chats, Market and profiles open from here even with no internet,
  * and fresh content replaces it when you're back online.
  */

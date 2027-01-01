@@ -46,7 +46,7 @@ export default function AuthScreen() {
     return () => { stop = true; clearInterval(timer); };
   }, [waitingFor]);
 
-  const notReady = () => { Alert.alert('Funtok isn’t connected', 'Please update the app and try again.'); };
+  const notReady = () => { Alert.alert('Streamy isn’t connected', 'Please update the app and try again.'); };
 
   const signInWithGoogle = async () => {
     if (!supabase) return notReady();
@@ -72,7 +72,7 @@ export default function AuthScreen() {
     if (!supabase) return notReady();
     if (busy) return;
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) { Alert.alert('Check your email', 'Enter the email address you use for Funtok.'); return; }
+    if (!cleanEmail || !cleanEmail.includes('@')) { Alert.alert('Check your email', 'Enter the email address you use for Streamy.'); return; }
     if ((mode === 'signin' || mode === 'signup') && !password) { Alert.alert('Missing password', 'Enter your password.'); return; }
     if (mode === 'signup' && password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
     setBusy(true);
@@ -122,7 +122,7 @@ export default function AuthScreen() {
       <BrandLogo />
       <Text allowFontScaling={false} style={styles.heading}>Check your email</Text>
       <Text allowFontScaling={false} style={styles.subtitle}>{confirming
-        ? `We sent a confirmation link to ${waitingFor}. Tap it, and Funtok will sign you in here automatically.`
+        ? `We sent a confirmation link to ${waitingFor}. Tap it, and Streamy will sign you in here automatically.`
         : mode === 'forgot' ? `We sent a password reset link to ${sentTo}. Open it on this phone to set a new password.`
         : `We sent a sign-in link to ${sentTo}. Open it on this phone to sign in.`}</Text>
       {confirming && <View style={styles.waitingRow}><ActivityIndicator color={pink} /><Text allowFontScaling={false} style={styles.or}>Waiting for confirmation…</Text></View>}
@@ -131,7 +131,7 @@ export default function AuthScreen() {
     </View></SafeAreaView>;
   }
 
-  const title = mode === 'signup' ? 'Join Funtok' : mode === 'forgot' ? 'Reset password' : mode === 'link' ? 'Sign in with email link' : 'Welcome back';
+  const title = mode === 'signup' ? 'Join Streamy' : mode === 'forgot' ? 'Reset password' : mode === 'link' ? 'Sign in with email link' : 'Welcome back';
   const action = mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : mode === 'link' ? 'Send sign-in link' : 'Sign in';
   const needsPassword = mode === 'signin' || mode === 'signup';
 
@@ -151,7 +151,7 @@ export default function AuthScreen() {
         {mode === 'signin' && <Pressable onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end' }}><Text allowFontScaling={false} style={styles.forgot}>Forgot password?</Text></Pressable>}
         <Pressable disabled={busy} onPress={() => void submit()} style={[styles.button, busy && styles.disabled]}>{busy ? <ActivityIndicator color="#fff" /> : <Text allowFontScaling={false} style={styles.buttonText}>{action}</Text>}</Pressable>
         {mode === 'signin' && <Pressable disabled={busy} onPress={() => switchMode('link')}><Text allowFontScaling={false} style={styles.resend}>Email me a sign-in link instead</Text></Pressable>}
-        <Pressable disabled={busy} onPress={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}><Text allowFontScaling={false} style={styles.toggle}>{mode === 'signin' ? 'New to Funtok? Create an account' : mode === 'signup' ? 'Already have an account? Sign in' : 'Back to sign in'}</Text></Pressable>
+        <Pressable disabled={busy} onPress={() => switchMode(mode === 'signin' ? 'signup' : 'signin')}><Text allowFontScaling={false} style={styles.toggle}>{mode === 'signin' ? 'New to Streamy? Create an account' : mode === 'signup' ? 'Already have an account? Sign in' : 'Back to sign in'}</Text></Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView>;

@@ -15,7 +15,7 @@ export default function MyProfileTab() {
   return <SafeAreaView style={styles.page} edges={['top']}>
     <View style={styles.center}>
       <View style={styles.icon}><Feather name="user" size={30} color="#F8F8F8" /></View>
-      <Text allowFontScaling={false} style={styles.title}>Your Funtok profile</Text>
+      <Text allowFontScaling={false} style={styles.title}>Your Streamy profile</Text>
       <Text allowFontScaling={false} style={styles.subtitle}>Sign in to post videos, follow creators and chat.</Text>
       <Pressable onPress={() => router.push('/auth')} style={styles.button}><Text allowFontScaling={false} style={styles.buttonText}>Sign in</Text></Pressable>
     </View>

@@ -28,7 +28,7 @@ function Item({ icon, label, selected, onPress }: { icon: keyof typeof Feather.g
 }
 
 /**
- * Funtok's bottom bar. It switches tabs in place (no new page, no zoom
+ * Streamy's bottom bar. It switches tabs in place (no new page, no zoom
  * animation) and leaves room for the phone's own navigation buttons.
  */
 export function FuntokTabBar({ state, descriptors, navigation }: BottomTabBarProps) {

@@ -16,7 +16,7 @@ export function PhotoViewer({ uri, title, onClose }: { uri: string | null; title
       <SafeAreaView edges={['top']} style={styles.bar}>
         <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close"><Feather name="x" size={26} color="#F8F8F8" /></Pressable>
         <Text allowFontScaling={false} numberOfLines={1} style={styles.title}>{title ?? ''}</Text>
-        <Pressable disabled={!uri || sharing} hitSlop={12} accessibilityLabel="Share photo" onPress={async () => { if (!uri) return; setSharing(true); await openFileNatively(uri, 'funtok-photo.jpg'); setSharing(false); }}>
+        <Pressable disabled={!uri || sharing} hitSlop={12} accessibilityLabel="Share photo" onPress={async () => { if (!uri) return; setSharing(true); await openFileNatively(uri, 'streamy-photo.jpg'); setSharing(false); }}>
           {sharing ? <ActivityIndicator color="#F8F8F8" /> : <Feather name="share-2" size={22} color="#F8F8F8" />}
         </Pressable>
       </SafeAreaView>

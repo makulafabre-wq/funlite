@@ -1,5 +1,5 @@
 /**
- * Hides the time bar and the navigation buttons while Funtok opens.
+ * Hides the time bar and the navigation buttons while Streamy opens.
  * - First splash (Android's own): fullscreen theme, bars coloured like the splash.
  * - Second splash (the animated one): the app shows the bars again when it ends
  *   (components/LaunchSplash.tsx).

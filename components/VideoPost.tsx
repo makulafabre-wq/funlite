@@ -32,7 +32,7 @@ export function timeAgo(iso?: string | null) {
 
 export const videoLink = (item: FeedVideo) => `https://funtok-africa.lovable.app/video/${item.id}`;
 
-/** Shared pieces of a Funtok post: creator row, caption, action row and comments. */
+/** Shared pieces of a Streamy post: creator row, caption, action row and comments. */
 export const P = {
   bg: '#000000', card: '#0D0D0F', secondary: '#1A1B1E', fg: '#F8F8F8', muted: '#97989F',
   primary: '#FB2C5F', accent: '#A37AFF', border: 'rgba(255,255,255,0.10)',
@@ -101,7 +101,7 @@ type Actions = ReturnType<typeof useVideoActions>;
 
 /** Avatar, @username, Follow button, caption and hashtags. */
 export function soundOf(item: FeedVideo) {
-  const username = item.profiles?.username ?? 'funtok';
+  const username = item.profiles?.username ?? 'streamy';
   const original = !item.sound_name || item.sound_name === 'Original sound';
   return { label: original ? `original sound · ${username}` : item.sound_name as string, original };
 }
@@ -112,7 +112,7 @@ export function openSound(item: FeedVideo) {
 }
 
 export function PostInfo({ item, userId, a, onDark, lines }: { item: FeedVideo; userId?: string; a: Actions; onDark?: boolean; lines?: number }) {
-  const username = item.profiles?.username ?? 'funtok';
+  const username = item.profiles?.username ?? 'streamy';
   const { words, tags } = splitCaption(item.caption ?? '');
   const shadow = onDark ? styles.shadow : null;
   return <View style={styles.info}>
@@ -154,7 +154,7 @@ export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedV
     void a.toggleLike();
   };
   const word = (n: number | null | undefined, w: string) => (n ? formatCount(n) : w);
-  const confirmDelete = () => Alert.alert('Delete this video?', 'It will be removed from Funtok for everyone. You can’t undo this.', [
+  const confirmDelete = () => Alert.alert('Delete this video?', 'It will be removed from Streamy for everyone. You can’t undo this.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: () => { void a.deleteVideo().then((ok) => { if (ok) { onHide?.(); toast('Video deleted'); } else Alert.alert('Couldn’t delete', 'Check your internet and try again.'); }); } },
   ]);
@@ -185,14 +185,14 @@ export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedV
       <Text allowFontScaling={false} style={styles.chatText}>Chat</Text>
     </Pressable>}
     <Sheet visible={shareOpen} title="Pass it on" onClose={() => setShareOpen(false)} options={[
-      { label: 'Pass in a Funtok chat', icon: 'send', onPress: a.sendInChat },
-      { label: 'Pass outside Funtok', icon: 'share-2', onPress: () => void a.shareOutside() },
+      { label: 'Pass in a Streamy chat', icon: 'send', onPress: a.sendInChat },
+      { label: 'Pass outside Streamy', icon: 'share-2', onPress: () => void a.shareOutside() },
     ]} />
     <Sheet visible={moreOpen} title="This video" onClose={() => setMoreOpen(false)} options={[
       ...(isImageKit(item.bunny_video_id) ? [{ label: 'Save to phone', icon: 'download' as const, onPress: () => void saveVideoToPhone(item) }] : []),
-      { label: a.saved ? 'Remove from Kept' : 'Keep in Funtok', icon: 'bookmark', onPress: () => void a.toggleSave() },
+      { label: a.saved ? 'Remove from Kept' : 'Keep in Streamy', icon: 'bookmark', onPress: () => void a.toggleSave() },
       { label: 'Copy link', icon: 'link', onPress: () => { void Clipboard.setStringAsync(videoLink(item)).then(() => toast('Link copied')); } },
-      { label: 'Pass outside Funtok', icon: 'share-2', onPress: () => void a.shareOutside() },
+      { label: 'Pass outside Streamy', icon: 'share-2', onPress: () => void a.shareOutside() },
       { label: 'Open this sound', icon: 'music', onPress: () => openSound(item) },
       { label: 'View creator', icon: 'user', onPress: a.openProfile },
       ...(userId !== item.user_id ? [{ label: 'Not interested', icon: 'eye-off' as const, onPress: () => { void notInterested(item); onHide?.(); toast('You’ll see fewer videos like this'); } }] : []),
@@ -228,7 +228,7 @@ export function CommentsSheet({ item, userId, visible, onClose }: { item: FeedVi
       <Text allowFontScaling={false} style={styles.sheetTitle}>Talk · {comments.length}</Text>
       <FlatList data={comments} keyExtractor={(c) => c.id} contentContainerStyle={{ paddingBottom: 12 }}
         ListEmptyComponent={<Text allowFontScaling={false} style={styles.empty}>Start the talk</Text>}
-        renderItem={({ item: c }) => <View style={styles.commentRow}><Text allowFontScaling={false} style={styles.commentName}>@{c.profiles?.username ?? 'funtok'}</Text><Text allowFontScaling={false} style={styles.commentText}>{c.text}</Text></View>} />
+        renderItem={({ item: c }) => <View style={styles.commentRow}><Text allowFontScaling={false} style={styles.commentName}>@{c.profiles?.username ?? 'streamy'}</Text><Text allowFontScaling={false} style={styles.commentText}>{c.text}</Text></View>} />
       {item.allow_comments !== false
         ? <View style={styles.composer}><TextInput allowFontScaling={false} value={comment} onChangeText={setComment} placeholder={userId ? 'Say something...' : 'Sign in to talk'} placeholderTextColor={P.muted} style={styles.input} maxLength={500} /><Pressable onPress={() => void post()} style={styles.send}><Text allowFontScaling={false} style={styles.sendText}>Send</Text></Pressable></View>
         : <Text allowFontScaling={false} style={styles.empty}>Talk is turned off for this video</Text>}

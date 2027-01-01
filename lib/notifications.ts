@@ -9,7 +9,7 @@ import { getSessionSafe, storedSession } from './session';
 import { saveIncoming } from './messageCache';
 
 /**
- * Funtok notifications without Firebase. While the app is open or in the
+ * Streamy notifications without Firebase. While the app is open or in the
  * background, it listens for new chat messages and checks for new
  * followers, likes and comments, then pops up a phone notification.
  * If Android fully closes the app, nothing arrives until it opens again.
@@ -169,7 +169,7 @@ export function NotificationWatcher() {
         for (const item of items.reverse()) await show(item.actorName, item.text, { screen: 'activity' }, 'activity');
       } else {
         const people = [...new Set(items.map((i) => i.actorName))];
-        await show('Funtok', `${people.slice(0, 2).join(', ')}${people.length > 2 ? ` and ${people.length - 2} more` : ''} — ${items.length} new followers, Big ups and talks`, { screen: 'activity' }, 'activity');
+        await show('Streamy', `${people.slice(0, 2).join(', ')}${people.length > 2 ? ` and ${people.length - 2} more` : ''} — ${items.length} new followers, Big ups and talks`, { screen: 'activity' }, 'activity');
       }
     };
     // Online / last seen for Chat, like the web app.

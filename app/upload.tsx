@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/AppText';
 import { supabase } from '../lib/supabase';
 import { compressVideo, mb, stopCompression } from '../lib/compress';
 import { IMAGEKIT, IMAGEKIT_FOLDER, coverUrl, newImageKitId, uploadTicketUrl } from '../lib/videoSource';
 import { clearDraft, readDraft, saveDraft } from '../lib/postDraft';
+import { PostButton } from '../components/PostButton';
+import { findEditedVideo, sendToEditor, type EditedVideo } from '../lib/editVideo';
 
 const pink = '#FB2C5F';
 const card = '#151618';
@@ -18,7 +20,7 @@ const muted = '#97989F';
 const MAX_SECONDS = 180;
 const BIG_MB = 100;
 const CAPTION_MAX = 500;
-const TAGS = ['#Kampala', '#Uganda', '#Comedy', '#Music', '#Dance', '#Food', '#Funtok'];
+const TAGS = ['#Kampala', '#Uganda', '#Comedy', '#Music', '#Dance', '#Food', '#Streamy'];
 
 type Picked = { uri: string; mimeType?: string; fileName?: string; fileSize?: number; duration?: number };
 
@@ -73,15 +75,40 @@ export default function UploadScreen() {
   const [saving, setSaving] = useState('');
   const compressId = useRef<string | null>(null);
   const dirty = useRef(false);
+  const { sound: soundParam } = useLocalSearchParams<{ sound?: string }>();
+  const editStarted = useRef<number | null>(null);
+  const [edited, setEdited] = useState<EditedVideo | null>(null);
+  const [waitingEdit, setWaitingEdit] = useState(false);
 
-  // Bring back a saved draft when the page opens.
+  // Bring back a saved draft when the page opens. "Use this sound" wins over the draft's sound.
   useEffect(() => { void readDraft().then((d) => {
-    if (!d) return;
-    setAsset({ uri: d.uri, mimeType: d.mimeType, fileName: d.fileName, fileSize: d.fileSize, duration: d.duration });
-    setCaption(d.caption); setLocation(d.location); setSoundName(d.soundName);
-    setEveryone(d.everyone); setAllowComments(d.allowComments); setAllowDuet(d.allowDuet);
-    setDraftNote('Draft restored');
-  }); }, []);
+    if (d) {
+      setAsset({ uri: d.uri, mimeType: d.mimeType, fileName: d.fileName, fileSize: d.fileSize, duration: d.duration });
+      setCaption(d.caption); setLocation(d.location); setSoundName(d.soundName);
+      setEveryone(d.everyone); setAllowComments(d.allowComments); setAllowDuet(d.allowDuet);
+      setDraftNote('Draft restored');
+    }
+    if (soundParam) setSoundName(soundParam.slice(0, 80));
+  }); }, [soundParam]);
+
+  // Back from CapCut: look for the video it saved and offer it.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || !editStarted.current) return;
+      void findEditedVideo(editStarted.current).then((v) => { if (v) setEdited(v); });
+    });
+    return () => sub.remove();
+  }, []);
+  const editInCapCut = async () => {
+    if (!asset) return;
+    const started = await sendToEditor(asset.uri);
+    if (started) { editStarted.current = started; setWaitingEdit(true); setEdited(null); }
+  };
+  const useEdited = () => {
+    if (!edited) return;
+    if (edited.duration && edited.duration > MAX_SECONDS + 1) { Alert.alert('Video too long', `Videos can be up to ${MAX_SECONDS / 60} minutes. Trim it in CapCut.`); return; }
+    dirty.current = true; setAsset(edited); setEdited(null); setWaitingEdit(false); editStarted.current = null; setDraftNote('Edited video added');
+  };
   const touch = <T,>(set: (v: T) => void) => (v: T) => { dirty.current = true; set(v); };
 
   const accept = (a: ImagePicker.ImagePickerAsset) => {
@@ -91,13 +118,13 @@ export default function UploadScreen() {
   };
   const choose = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) { Alert.alert('Allow access', 'Funtok needs access to your videos to pick one. You can turn it on in Settings.'); return; }
+    if (!permission.granted) { Alert.alert('Allow access', 'Streamy needs access to your videos to pick one. You can turn it on in Settings.'); return; }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], allowsEditing: Platform.OS === 'ios', videoMaxDuration: MAX_SECONDS, quality: 1 });
     if (!result.canceled && result.assets[0]) accept(result.assets[0]);
   };
   const record = async () => {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) { Alert.alert('Allow camera', 'Funtok needs the camera to record. You can turn it on in Settings.'); return; }
+    if (!permission.granted) { Alert.alert('Allow camera', 'Streamy needs the camera to record. You can turn it on in Settings.'); return; }
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: MAX_SECONDS, quality: 1 });
     if (!result.canceled && result.assets[0]) accept(result.assets[0]);
   };
@@ -107,7 +134,7 @@ export default function UploadScreen() {
     setLocating(true);
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
-      if (!perm.granted) { Alert.alert('Allow location', 'Turn on location for Funtok, or type the place yourself.'); return; }
+      if (!perm.granted) { Alert.alert('Allow location', 'Turn on location for Streamy, or type the place yourself.'); return; }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const [place] = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
       const name = [place?.district || place?.subregion || place?.city, place?.city && place?.district ? place.city : place?.country].filter(Boolean).join(', ');
@@ -150,7 +177,7 @@ export default function UploadScreen() {
 
   const post = async () => {
     if (!asset || busy) return;
-    if (!supabase) { Alert.alert('Not connected', 'This app build is missing its Funtok connection. Build the app again with the Supabase secrets.'); return; }
+    if (!supabase) { Alert.alert('Not connected', 'This app build is missing its Streamy connection. Build the app again with the Supabase secrets.'); return; }
     const { data: session } = await supabase.auth.getSession();
     if (!session.session) { router.push('/auth'); return; }
     const ticketUrl = uploadTicketUrl();
@@ -167,7 +194,7 @@ export default function UploadScreen() {
       const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' })
         .catch(() => { throw new Error('No internet. Connect and tap Post again — your post is still here.'); });
       if (ticketResponse.status === 401) throw new Error('Please sign in again, then post.');
-      if (!ticketResponse.ok) throw new Error('Could not reach the Funtok upload service. Try again in a moment.');
+      if (!ticketResponse.ok) throw new Error('Could not reach the Streamy upload service. Try again in a moment.');
       const ticket = await ticketResponse.json() as { token: string; expire: number; signature: string; publicKey: string; folder?: string };
       const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const form = new FormData();
@@ -240,8 +267,9 @@ export default function UploadScreen() {
           <View style={styles.previewSide}>
             <Text allowFontScaling={false} style={styles.fileName} numberOfLines={2}>{asset.fileName || 'Your video'}</Text>
             <Text allowFontScaling={false} style={styles.meta}>{[fmtTime(asset.duration), fmtSize(asset.fileSize)].filter(Boolean).join(' · ')}</Text>
-            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file. Funtok will make it smaller before posting.</Text>}
+            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file. Streamy will make it smaller before posting.</Text>}
             {!!draftNote && <Text allowFontScaling={false} style={styles.note}>{draftNote}</Text>}
+            <Pressable disabled={busy} onPress={() => void editInCapCut()} style={[styles.smallBtn, styles.editBtn]} accessibilityLabel="Edit in CapCut"><Feather name="scissors" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Edit in CapCut</Text></Pressable>
             <Pressable disabled={busy} onPress={() => void choose()} style={styles.smallBtn}><Feather name="film" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Change</Text></Pressable>
             <Pressable disabled={busy} onPress={() => void record()} style={styles.smallBtn}><Feather name="video" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Record new</Text></Pressable>
           </View>
@@ -257,6 +285,16 @@ export default function UploadScreen() {
             <Text allowFontScaling={false} style={styles.pickHelp}>Pick a video</Text>
           </Pressable>
         </View>}
+
+        {edited ? <View style={styles.editCard}>
+          <Feather name="check-circle" size={20} color="#5bd99d" />
+          <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.editTitle}>Your edited video is ready</Text><Text allowFontScaling={false} style={styles.editHelp} numberOfLines={1}>{[edited.fileName, fmtTime(edited.duration)].filter(Boolean).join(' · ')}</Text></View>
+          <Pressable onPress={useEdited} style={styles.editUse}><Text allowFontScaling={false} style={styles.smallBtnText}>Use it</Text></Pressable>
+        </View> : waitingEdit && asset ? <View style={styles.editCard}>
+          <Feather name="scissors" size={18} color={muted} />
+          <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.editTitle}>Editing in CapCut</Text><Text allowFontScaling={false} style={styles.editHelp}>Export it in CapCut, then come back here.</Text></View>
+          <Pressable onPress={() => void choose()} style={styles.editPick}><Text allowFontScaling={false} style={styles.smallBtnText}>Pick it</Text></Pressable>
+        </View> : null}
 
         <Text allowFontScaling={false} style={styles.label}>Caption</Text>
         <TextInput allowFontScaling={false} value={caption} onChangeText={touch(setCaption)} placeholder="Say something about your video… add #tags" placeholderTextColor={muted} multiline maxLength={CAPTION_MAX} style={styles.caption} editable={!busy} />
@@ -296,15 +334,16 @@ export default function UploadScreen() {
     </KeyboardAvoidingView>
 
     <View style={styles.footer}>
-      {busy ? <View>
-        <View style={styles.barTrack}><View style={[styles.barFill, { width: `${Math.max(3, pct)}%` }]} /></View>
-        <View style={styles.busyRow}>
-          <Text allowFontScaling={false} style={styles.busyText}>{phase === 'compress' ? (progress > 0 ? `Making it smaller ${pct}%` : 'Getting ready…') : progress >= 1 ? 'Finishing…' : progress > 0 ? `Uploading ${pct}%${saving ? ` · ${saving}` : ''}` : saving ? `Smaller: ${saving}` : 'Getting ready…'}</Text>
-          {(phase === 'compress' || progress < 1) && <Pressable onPress={cancelUpload} hitSlop={10}><Text allowFontScaling={false} style={styles.cancel}>Cancel</Text></Pressable>}
-        </View>
-      </View> : <Pressable disabled={!asset} onPress={() => void post()} style={[styles.post, !asset && { opacity: 0.45 }]}>
-        <Feather name="send" size={18} color="#fff" /><Text allowFontScaling={false} style={styles.postText}>{asset ? 'Post' : 'Pick a video to post'}</Text>
-      </Pressable>}
+      {busy && !!saving && phase === 'upload' && <Text allowFontScaling={false} style={styles.savedNote}>Made smaller: {saving}</Text>}
+      <PostButton
+        ready={!!asset}
+        busy={busy}
+        progress={progress}
+        label={phase === 'compress' ? (progress > 0 ? `Making it smaller ${pct}%` : 'Getting ready…') : progress >= 1 ? 'Finishing…' : progress > 0 ? `Posting… ${pct}%` : 'Getting ready…'}
+        canCancel={phase === 'compress' || progress < 1}
+        onPost={() => void post()}
+        onCancel={cancelUpload}
+      />
     </View>
   </SafeAreaView>;
 }
@@ -332,6 +371,12 @@ const styles = StyleSheet.create({
   note: { color: '#40CC6D', fontSize: 12 },
   smallBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: card, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, alignSelf: 'flex-start' },
   smallBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  editBtn: { backgroundColor: '#2a1836', borderWidth: 1, borderColor: '#A37AFF' },
+  editCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: card, borderRadius: 14, padding: 12, marginTop: 14, borderWidth: 1, borderColor: 'rgba(163,122,255,0.35)' },
+  editTitle: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  editHelp: { color: muted, fontSize: 12, marginTop: 2 },
+  editUse: { backgroundColor: pink, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 },
+  editPick: { backgroundColor: '#2a2b30', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 },
   label: { color: muted, fontSize: 12, fontWeight: '700', marginTop: 20, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.6 },
   caption: { color: '#fff', backgroundColor: card, borderRadius: 12, padding: 14, minHeight: 96, textAlignVertical: 'top', fontSize: 15 },
   captionFoot: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
@@ -356,4 +401,5 @@ const styles = StyleSheet.create({
   busyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
   busyText: { color: '#fff', fontWeight: '700' },
   cancel: { color: muted, fontWeight: '700' },
+  savedNote: { color: '#40CC6D', fontSize: 12, fontWeight: '700', textAlign: 'center', marginBottom: 8 },
 });

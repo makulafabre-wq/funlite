@@ -19,11 +19,12 @@ import { ProgressLine } from '../../components/ProgressLine';
 import { getSessionSafe } from '../../lib/session';
 import { usePlayback } from '../../lib/playback';
 import { PlayBadge } from '../../components/PlayBadge';
+import { VideoOptions } from '../../components/VideoOptions';
 
 const select = '*, profiles(username, display_name, avatar_url)';
 
 /**
- * Full-screen Funtok player. Swipe up/down for the next video.
+ * Full-screen Streamy player. Swipe up/down for the next video.
  * Tap = pause/play. Double tap = hide or show the words and buttons, to watch the plain video.
  */
 export default function VideoScreen() {
@@ -80,6 +81,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
   const insets = useSafeAreaInsets();
   const a = useVideoActions(item, userId);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -117,7 +119,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
     {!ready && <Image source={{ uri: coverUrl(item.bunny_video_id) }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
     {near && !broken && <ClipPlayer onError={() => setBroken(true)} id={item.bunny_video_id} playing={active && !paused} muted={muted} playerRef={playerRef} onPlayer={setPlayer} onReady={() => { setReady(true); try { duration.current = playerRef.current?.duration || undefined; } catch { /* player closed */ } }} />}
     {active && !broken && (!ready || (buffering && !paused)) && <View pointerEvents="none" style={styles.center}><CometLoader /></View>}
-    <Pressable style={StyleSheet.absoluteFill} onPress={onTap} accessibilityLabel="Tap to pause, double tap to hide buttons" />
+    <Pressable style={StyleSheet.absoluteFill} onPress={onTap} onLongPress={() => setOptionsOpen(true)} delayLongPress={350} accessibilityLabel="Tap to pause, double tap to hide buttons, long press for options" />
     {active && !broken && <PlayBadge paused={paused} />}
     {broken && <View pointerEvents="none" style={styles.center}><Feather name="film" size={30} color="#97989F" /><Text allowFontScaling={false} style={styles.brokenText}>This video isn’t available</Text><Text allowFontScaling={false} style={styles.brokenHelp}>Swipe up for the next one</Text></View>}
     {!clean && <LinearGradient pointerEvents="box-none" colors={['transparent', 'rgba(0,0,0,0.85)']} style={[styles.bottom, { paddingBottom: 16 + insets.bottom }]}>
@@ -127,6 +129,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
     </LinearGradient>}
     {active && <ProgressLine progress={progress} style={{ bottom: insets.bottom }} />}
     <CommentsSheet item={item} userId={userId} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
+    <VideoOptions item={item} userId={userId} a={a} visible={optionsOpen} onClose={() => setOptionsOpen(false)} onHide={onHide} player={player} onClean={clean ? undefined : onToggleClean} />
   </View>;
 }
 

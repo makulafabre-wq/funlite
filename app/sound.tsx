@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +19,12 @@ export default function SoundScreen() {
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState('');
   const key = `sound:${creator ?? ''}:${name}`;
+  const spin = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 4000, easing: Easing.linear, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [spin]);
 
   useEffect(() => {
     let alive = true;
@@ -49,14 +55,16 @@ export default function SoundScreen() {
       <View style={{ width: 26 }} />
     </View>
     <View style={styles.head}>
-      <LinearGradient colors={['#A37AFF', '#FB2C5F']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.disc}>
-        <Feather name="music" size={30} color="#fff" />
-      </LinearGradient>
+      <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
+        <LinearGradient colors={['#A37AFF', '#FB2C5F']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.disc}>
+          <View style={styles.discHole}><Feather name="music" size={22} color="#fff" /></View>
+        </LinearGradient>
+      </Animated.View>
       <View style={{ flex: 1, gap: 4 }}>
         <Text allowFontScaling={false} numberOfLines={2} style={styles.name}>{name}</Text>
         <Text allowFontScaling={false} style={styles.meta}>{videos.length} {videos.length === 1 ? 'video' : 'videos'} · {formatCount(eyes)} views</Text>
-        <Pressable onPress={() => router.push('/upload')} style={styles.use} accessibilityLabel="Make a video">
-          <Feather name="plus" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.useText}>Make a video</Text>
+        <Pressable onPress={() => router.push({ pathname: '/upload', params: { sound: name ?? '' } })} style={styles.use} accessibilityLabel="Use this sound">
+          <Feather name="video" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.useText}>Use this sound</Text>
         </Pressable>
       </View>
     </View>
@@ -66,6 +74,7 @@ export default function SoundScreen() {
           ListEmptyComponent={<Text allowFontScaling={false} style={styles.empty}>No videos use this sound yet</Text>}
           renderItem={({ item, index }) => <Pressable style={styles.tile} onPress={() => open(index)} accessibilityLabel="Watch video">
             <Image source={{ uri: coverUrl(item.bunny_video_id, 360) }} style={StyleSheet.absoluteFill} />
+            {index === 0 && videos.length > 1 && <View style={styles.topBadge}><Text allowFontScaling={false} style={styles.topText}>Top</Text></View>}
             <View style={styles.tileEyes}><Feather name="eye" size={11} color="#fff" /><Text allowFontScaling={false} style={styles.tileText}>{formatCount(item.views_count)}</Text></View>
           </Pressable>} />}
   </SafeAreaView>;
@@ -76,7 +85,8 @@ const styles = StyleSheet.create({
   bar: { height: 48, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   barTitle: { color: '#F8F8F8', fontSize: 16, fontWeight: '700', fontFamily: 'display' },
   head: { flexDirection: 'row', gap: 14, padding: 16, alignItems: 'center' },
-  disc: { width: 84, height: 84, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  disc: { width: 84, height: 84, borderRadius: 42, alignItems: 'center', justifyContent: 'center' },
+  discHole: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   name: { color: '#F8F8F8', fontSize: 17, fontWeight: '700' },
   meta: { color: '#97989F', fontSize: 13 },
   use: { marginTop: 6, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FB2C5F', borderRadius: 10, paddingHorizontal: 14, height: 34 },
@@ -84,6 +94,8 @@ const styles = StyleSheet.create({
   note: { color: '#97989F', fontSize: 12, textAlign: 'center', paddingBottom: 6 },
   empty: { color: '#97989F', textAlign: 'center', marginTop: 40, fontSize: 14 },
   tile: { width: '33.333%', aspectRatio: 3 / 4, borderWidth: 1, borderColor: '#000', backgroundColor: '#111' },
+  topBadge: { position: 'absolute', top: 6, left: 6, backgroundColor: '#FB2C5F', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  topText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   tileEyes: { position: 'absolute', left: 6, bottom: 6, flexDirection: 'row', alignItems: 'center', gap: 4 },
   tileText: { color: '#fff', fontSize: 12, fontWeight: '700', textShadowColor: 'rgba(0,0,0,.8)', textShadowRadius: 3 },
 });

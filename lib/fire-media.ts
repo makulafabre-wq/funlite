@@ -132,7 +132,7 @@ export function useFireMedia(id: string, me: string | undefined, viewer: boolean
     const start = async () => {
       try {
         if (!viewer) {
-          if (!(await askCameraAndMic())) { setError('Allow camera and microphone for Funtok, then rejoin.'); }
+          if (!(await askCameraAndMic())) { setError('Allow camera and microphone for Streamy, then rejoin.'); }
           else {
             const media = await mediaDevices.getUserMedia({ audio: true, video: { facingMode: 'user', width: 480, height: 640, frameRate: 15 } });
             if (cancelled) { media.getTracks().forEach((track) => track.stop()); return; }
