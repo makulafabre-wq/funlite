@@ -1,8 +1,11 @@
-
-
 name: Build Android APK
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '.github/workflows/upload-watermark.yml'
+      - '**.md'
   workflow_dispatch:
     inputs:
       supabase_url:
@@ -27,7 +30,11 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
 
 jobs:
   android-apk:
@@ -44,7 +51,7 @@ jobs:
       - name: Check the app's server address
         run: |
           if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" ]; then
-            echo "::error::Funtok server address or key is missing - the app would open empty."; exit 1
+            echo "::error::Streamy server address or key is missing - the app would open empty."; exit 1
           fi
           echo "App will load data from: $EXPO_PUBLIC_SUPABASE_URL"
       - name: Check out repository
@@ -77,7 +84,19 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: funtok-release-apk
+          name: streamy-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
+
+      - name: Publish as the latest download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Streamy.apk
+          gh release delete streamy-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create streamy-latest Streamy.apk \
+            --title "Streamy for Android ($(date -u +'%d %b %Y, %H:%M') UTC)" \
+            --notes "Latest Streamy APK, built from ${GITHUB_SHA::7}. Download: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Streamy.apk" \
+            --target "$GITHUB_SHA" --latest
+          echo "Download link: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Streamy.apk"
