@@ -1,0 +1,14 @@
+name: Upload Streamy watermark
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    env:
+      KEY: ${{ secrets.IMAGEKIT_PRIVATE_KEY || secrets.IMAGEKITPRIVATEKEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          [ -n "$KEY" ] || { echo "::error::Add the secret IMAGEKIT_PRIVATE_KEY"; exit 1; }
+          curl -sf -u "$KEY:" -F file=@assets/watermark.png -F fileName=watermark.png -F folder=/funtok/brand -F useUniqueFileName=false -F overwriteFile=true https://upload.imagekit.io/api/v1/files/upload | grep -o '"url":"[^"]*"'
