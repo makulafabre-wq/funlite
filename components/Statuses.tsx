@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './AppText';
 import { Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '../lib/supabase';
@@ -17,8 +18,19 @@ function Avatar({ uri, name, size }: { uri: string | null; name: string; size: n
     : <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: '#2A2B30', alignItems: 'center', justifyContent: 'center' }}><Text allowFontScaling={false} style={{ color: '#F8F8F8', fontWeight: '800', fontSize: size * 0.38 }}>{(name || '?').slice(0, 1).toUpperCase()}</Text></View>;
 }
 
+/** Glowing pink-to-purple ring for new statuses, grey for seen ones. */
+export function StatusRing({ state, size, children }: { state?: 'new' | 'seen' | null; size: number; children: React.ReactNode }) {
+  const box = { width: size + 8, height: size + 8, borderRadius: (size + 8) / 2, alignItems: 'center' as const, justifyContent: 'center' as const };
+  if (state === 'new') return <LinearGradient colors={['#FB2C5F', '#C13BFF', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={box}>
+    <View style={{ width: size + 3, height: size + 3, borderRadius: (size + 3) / 2, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>{children}</View>
+  </LinearGradient>;
+  return <View style={[box, state === 'seen' && { borderWidth: 2, borderColor: '#4A4B52' }]}>{children}</View>;
+}
+
+export type RingMap = Record<string, 'new' | 'seen'>;
+
 /** The status row at the top of Chat: your status first, then people you chat with. */
-export function StatusRow({ me, myName, myAvatar, people }: { me: string; myName: string; myAvatar: string | null; people: StatusPerson[] }) {
+export function StatusRow({ me, myName, myAvatar, people, viewId, onViewHandled, onRings }: { me: string; myName: string; myAvatar: string | null; people: StatusPerson[]; viewId?: string | null; onViewHandled?: () => void; onRings?: (rings: RingMap) => void }) {
   const [statuses, setStatuses] = useState<Record<string, Status[]>>({});
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const [viewing, setViewing] = useState<string | null>(null);
@@ -65,23 +77,32 @@ export function StatusRow({ me, myName, myAvatar, people }: { me: string; myName
   const ordered = [...others.filter((p) => unseen(p.id)), ...others.filter((p) => !unseen(p.id))];
   const viewPeople: StatusPerson[] = [{ id: me, name: 'My status', avatar: myAvatar }, ...ordered];
 
+  // Tell the chat list who has a status, so chat rows get the same ring.
+  const ringKey = others.map((p) => `${p.id}:${unseen(p.id) ? 1 : 0}`).join(',');
+  useEffect(() => { onRings?.(Object.fromEntries(others.map((p) => [p.id, unseen(p.id) ? 'new' : 'seen'])) as RingMap); }, [ringKey]);
+  // Tapping a ringed avatar in the chat list opens that person's status here.
+  useEffect(() => { if (!viewId) return; if ((statuses[viewId] ?? []).length) setViewing(viewId); onViewHandled?.(); }, [viewId]);
+
   return <>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
       <Pressable style={styles.item} onPress={() => (mine.length ? setViewing(me) : setAdding(true))} onLongPress={() => setAdding(true)}>
-        <View style={[styles.ring, mine.length ? styles.ringSeen : styles.ringNone]}><Avatar uri={myAvatar} name={myName} size={54} /></View>
+        <StatusRing state={mine.length ? 'seen' : null} size={54}><Avatar uri={myAvatar} name={myName} size={54} /></StatusRing>
         <Pressable onPress={() => setAdding(true)} hitSlop={8} style={styles.plus}>{posting ? <ActivityIndicator size={10} color="#fff" /> : <Feather name="plus" size={13} color="#fff" />}</Pressable>
         <Text allowFontScaling={false} numberOfLines={1} style={styles.label}>My status</Text>
       </Pressable>
-      {ordered.length === 0 && <View style={styles.invite}>
-        <Text allowFontScaling={false} style={styles.inviteTitle}>{mine.length ? 'No updates from friends yet' : 'Share a moment'}</Text>
-        <Text allowFontScaling={false} style={styles.inviteSub}>{mine.length ? 'Their statuses will show here' : 'Disappears after 24 hours'}</Text>
-        <View style={styles.inviteButtons}>
-          <Pressable onPress={() => setAdding(true)} style={[styles.inviteButton, styles.invitePhoto]} accessibilityLabel="Add a photo status"><Feather name="camera" size={13} color="#fff" /><Text allowFontScaling={false} style={styles.inviteButtonText}>Photo</Text></Pressable>
-          <Pressable onPress={() => setWriting(true)} style={[styles.inviteButton, styles.inviteText]} accessibilityLabel="Add a text status"><Feather name="type" size={13} color="#fff" /><Text allowFontScaling={false} style={styles.inviteButtonText}>Text</Text></Pressable>
-        </View>
-      </View>}
+      {ordered.length === 0 && <>
+        <Pressable style={styles.item} onPress={() => setAdding(true)} accessibilityLabel="Add a photo status">
+          <View style={styles.ghost}><Feather name="camera" size={20} color="#C9A8FF" /></View>
+          <Text allowFontScaling={false} numberOfLines={1} style={styles.label}>Photo</Text>
+        </Pressable>
+        <Pressable style={styles.item} onPress={() => setWriting(true)} accessibilityLabel="Add a text status">
+          <View style={styles.ghost}><Feather name="type" size={20} color="#C9A8FF" /></View>
+          <Text allowFontScaling={false} numberOfLines={1} style={styles.label}>Text</Text>
+        </Pressable>
+        <View style={styles.hint}><Text allowFontScaling={false} style={styles.hintText}>{mine.length ? 'Friends’ statuses show up here' : 'Share a moment.\nGone in 24 hours.'}</Text></View>
+      </>}
       {ordered.map((p) => <Pressable key={p.id} style={styles.item} onPress={() => setViewing(p.id)}>
-        <View style={[styles.ring, unseen(p.id) ? styles.ringNew : styles.ringSeen]}><Avatar uri={p.avatar} name={p.name} size={54} /></View>
+        <StatusRing state={unseen(p.id) ? 'new' : 'seen'} size={54}><Avatar uri={p.avatar} name={p.name} size={54} /></StatusRing>
         <Text allowFontScaling={false} numberOfLines={1} style={[styles.label, unseen(p.id) && { color: '#F8F8F8' }]}>{p.name}</Text>
       </Pressable>)}
     </ScrollView>
@@ -221,12 +242,15 @@ function StatusViewer({ me, people, startId, statuses, onSeen, onDeleted, onClos
 
 const styles = StyleSheet.create({
   row: { gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  ghost: { width: 62, height: 62, borderRadius: 31, borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'rgba(163,122,255,0.55)', backgroundColor: 'rgba(124,58,237,0.08)', alignItems: 'center', justifyContent: 'center' },
+  hint: { justifyContent: 'center', height: 62 },
+  hintText: { color: '#97989F', fontSize: 12, lineHeight: 17 },
   item: { width: 64, alignItems: 'center', gap: 5 },
   ring: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center' },
   ringNew: { borderWidth: 2.5, borderColor: PINK },
   ringSeen: { borderWidth: 2, borderColor: '#4A4B52' },
   ringNone: { borderWidth: 1, borderColor: 'transparent' },
-  plus: { position: 'absolute', top: 42, right: 0, width: 22, height: 22, borderRadius: 11, backgroundColor: PINK, borderWidth: 2, borderColor: '#000', alignItems: 'center', justifyContent: 'center' },
+  plus: { position: 'absolute', top: 44, right: -1, width: 22, height: 22, borderRadius: 11, backgroundColor: PINK, borderWidth: 2, borderColor: '#000', alignItems: 'center', justifyContent: 'center' },
   label: { color: '#97989F', fontSize: 11, maxWidth: 64 },
   invite: { width: 236, height: 82, borderRadius: 16, backgroundColor: '#1C282E', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', paddingHorizontal: 14, paddingVertical: 10, justifyContent: 'space-between' },
   inviteTitle: { color: '#F8F8F8', fontSize: 14, fontWeight: '700', fontFamily: 'display' },
