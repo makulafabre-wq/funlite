@@ -8,21 +8,22 @@ import { RTCView, type MediaStream } from 'react-native-webrtc';
 import { supabase } from '../../lib/supabase';
 import { avatarUrl } from '../../lib/avatar';
 import { useSession } from '../../lib/session';
-import { useFireMedia } from '../../lib/fire-media';
+import { useFireMedia, type PeerState } from '../../lib/fire-media';
 
 const C = { bg: '#000000', fg: '#F8F8F8', card: '#0D0D0F', secondary: '#1A1B1E', muted: '#97989F', primary: '#FB2C5F', overlay: 'rgba(0,0,0,0.55)' };
 type Room = { id: string; mode: string; status: string; host_id: string; guest_id: string | null; host_votes: number; guest_votes: number; started_at: string | null };
 type Person = { id: string; username: string; avatar: string | null };
 
-function LivePanel({ person, stream, mine, cameraOff, waitingLabel }: { person?: Person; stream?: MediaStream; mine: boolean; cameraOff: boolean; waitingLabel: string }) {
+function LivePanel({ person, stream, mine, cameraOff, waitingLabel, state }: { person?: Person; stream?: MediaStream; mine: boolean; cameraOff: boolean; waitingLabel: string; state?: PeerState }) {
   return <View style={styles.panel}>
     {stream && !cameraOff && <RTCView streamURL={stream.toURL()} style={StyleSheet.absoluteFill} objectFit="cover" mirror={mine} zOrder={mine ? 1 : 0} />}
     {cameraOff ? <View style={styles.panelCenter}><Feather name="video-off" size={36} color={C.muted} /></View>
       : !stream && <View style={styles.panelCenter}>
         {person && (person.avatar ? <Image source={{ uri: person.avatar }} style={styles.bigAvatar} /> : <View style={[styles.bigAvatar, styles.avatarFallback]}><Text allowFontScaling={false} style={styles.avatarLetter}>{person.username.charAt(0).toUpperCase()}</Text></View>)}
         <ActivityIndicator color={C.primary} />
-        <Text allowFontScaling={false} style={styles.panelHint}>{person ? 'Connecting camera…' : waitingLabel}</Text>
+        <Text allowFontScaling={false} style={styles.panelHint}>{person ? (state === 'reconnecting' ? 'Reconnecting…' : 'Connecting camera and sound…') : waitingLabel}</Text>
       </View>}
+    {stream && !mine && state === 'reconnecting' && <View style={styles.reconnect}><ActivityIndicator color={C.fg} size="small" /><Text allowFontScaling={false} style={styles.reconnectText}>Reconnecting…</Text></View>}
     {person && <View style={styles.nameTag}><Text allowFontScaling={false} numberOfLines={1} style={styles.nameText}>@{person.username}{mine ? ' · You' : ''}</Text></View>}
   </View>;
 }
@@ -116,9 +117,9 @@ export default function FireRoomScreen() {
   const chip = waiting ? 'WAITING' : ended ? 'ENDED' : 'LIVE';
 
   return <View style={styles.page}>
-    <LivePanel person={host} stream={room ? media.streams[room.host_id] : undefined} mine={userId === room?.host_id} cameraOff={userId === room?.host_id && !media.camera} waitingLabel="Starting your live…" />
+    <LivePanel person={host} stream={room ? media.streams[room.host_id] : undefined} mine={userId === room?.host_id} cameraOff={userId === room?.host_id && !media.camera} waitingLabel="Starting your live…" state={room ? media.peerStates[room.host_id] : undefined} />
     <View style={styles.split} />
-    <LivePanel person={guest} stream={room?.guest_id ? media.streams[room.guest_id] : undefined} mine={!!room?.guest_id && userId === room.guest_id} cameraOff={!!room?.guest_id && userId === room.guest_id && !media.camera} waitingLabel={battle ? 'Finding an opponent…' : 'Finding someone new…'} />
+    <LivePanel person={guest} stream={room?.guest_id ? media.streams[room.guest_id] : undefined} mine={!!room?.guest_id && userId === room.guest_id} cameraOff={!!room?.guest_id && userId === room.guest_id && !media.camera} waitingLabel={battle ? 'Finding an opponent…' : 'Finding someone new…'} state={room?.guest_id ? media.peerStates[room.guest_id] : undefined} />
 
     <View style={[styles.top, { paddingTop: insets.top + 8 }]}>
       <View style={[styles.chip, ended && styles.chipEnded]}><Text allowFontScaling={false} style={styles.chipText}>{chip}{battle && !waiting ? ` · ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}` : ''}</Text></View>
@@ -168,6 +169,8 @@ export default function FireRoomScreen() {
 }
 
 const styles = StyleSheet.create({
+  reconnect: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999 },
+  reconnectText: { color: '#F8F8F8', fontWeight: '700', fontSize: 13 },
   page: { flex: 1, backgroundColor: C.bg },
   panel: { flex: 1, backgroundColor: C.card, overflow: 'hidden' },
   split: { height: 2, backgroundColor: C.bg },
