@@ -50,7 +50,11 @@ function CardVideo({ id, muted, onReady, onError, playerRef, onPlayer }: { id: s
     const sub = player.addListener('statusChange', ({ status }) => { if (status === 'error') onError(); });
     return () => sub.remove();
   }, [player]);
-  return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} onFirstFrameRender={onReady} />;
+  // pointerEvents none: on Samsung the video surface swallowed taps, so the card never opened full screen.
+  // textureView: draws inside the rounded card on every phone (the default surface can hide behind it).
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} surfaceType="textureView" onFirstFrameRender={onReady} />
+  </View>;
 }
 
 function PostCard({ item, active, cardHeight, userId, muted, onToggleMute, onOpen, onHide }: { item: FeedVideo; active: boolean; cardHeight: number; userId?: string; muted: boolean; onToggleMute: () => void; onOpen: () => void; onHide: () => void }) {
