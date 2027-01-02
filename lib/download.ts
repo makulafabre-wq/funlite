@@ -36,6 +36,17 @@ export function toast(message: string) {
 
 let busy = false;
 
+/** Saving progress for the on-screen pill: null = hidden, -1 = starting, 0..1 = downloaded share. */
+type Listener = (p: number | null) => void;
+const listeners = new Set<Listener>();
+let current: number | null = null;
+function setSaving(p: number | null) { current = p; listeners.forEach((l) => l(p)); }
+export function onSaveProgress(l: Listener) { listeners.add(l); l(current); return () => { listeners.delete(l); }; }
+let job: FileSystem.DownloadResumable | null = null;
+let stopped = false;
+/** Stop the video that is being saved. */
+export function cancelSave() { stopped = true; void job?.pauseAsync().catch(() => undefined); setSaving(null); }
+
 /** Download a Streamy video and save it in the phone's gallery. */
 export async function saveVideoToPhone(item: FeedVideo) {
   if (busy) { toast('Already saving a video…'); return; }
@@ -48,18 +59,27 @@ export async function saveVideoToPhone(item: FeedVideo) {
       Alert.alert('Allow Streamy to save videos', 'Turn on Photos and videos for Streamy in your phone settings, then try again.');
       return;
     }
-    toast('Adding Streamy watermark…');
+    stopped = false;
+    setSaving(-1);
     const url = await readyUrl(item);
-    if (!url) { Alert.alert('Almost ready', 'Streamy is adding the watermark. Try Save again in a minute.'); return; }
-    target = `${FileSystem.cacheDirectory}funtok-${item.bunny_video_id.replace(/[^\w-]/g, '')}.mp4`;
-    const { status, uri } = await FileSystem.downloadAsync(url, target);
-    if (status >= 400) throw new Error(String(status));
-    await MediaLibrary.createAssetAsync(uri);
+    if (stopped) return;
+    if (!url) { Alert.alert('Almost ready', 'This video is still getting ready. Try Save again in a minute.'); return; }
+    target = `${FileSystem.cacheDirectory}streamy-${item.bunny_video_id.replace(/[^\w-]/g, '')}.mp4`;
+    job = FileSystem.createDownloadResumable(url, target, {}, ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
+      if (!stopped) setSaving(totalBytesExpectedToWrite > 0 ? Math.min(1, totalBytesWritten / totalBytesExpectedToWrite) : -1);
+    });
+    const res = await job.downloadAsync();
+    if (stopped) return;
+    if (!res || res.status >= 400) throw new Error(String(res?.status ?? 'stopped'));
+    setSaving(1);
+    await MediaLibrary.createAssetAsync(res.uri);
     toast('Saved to your gallery');
   } catch {
-    Alert.alert('Couldn’t save the video', 'Check your internet and try again.');
+    if (!stopped) Alert.alert('Couldn’t save the video', 'Check your internet and try again.');
   } finally {
     busy = false;
+    job = null;
+    setSaving(null);
     if (target) void FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined);
   }
 }

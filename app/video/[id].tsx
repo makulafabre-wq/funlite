@@ -15,7 +15,7 @@ import { ActionRow, CommentsSheet, PostInfo } from '../../components/VideoPost';
 import { rememberWatched } from '../../lib/offline';
 import { recordWatch } from '../../lib/watch';
 import { CometLoader } from '../../components/CometLoader';
-import { ProgressLine } from '../../components/ProgressLine';
+import { SeekBar } from '../../components/SeekBar';
 import { getSessionSafe } from '../../lib/session';
 import { usePlayback } from '../../lib/playback';
 import { PlayBadge } from '../../components/PlayBadge';
@@ -72,6 +72,14 @@ export default function VideoScreen() {
         />}
     {!clean && <SafeAreaView edges={['top']} style={styles.bar} pointerEvents="box-none">
       <Pressable onPress={() => router.back()} hitSlop={12} style={styles.round} accessibilityLabel="Back"><Feather name="chevron-left" size={24} color="#F8F8F8" /></Pressable>
+      <View style={styles.tabs}>
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} hitSlop={6} style={[styles.tab, styles.tabOn]} accessibilityLabel="Fun">
+          <Text allowFontScaling={false} style={[styles.tabText, styles.tabTextOn]}>Fun</Text><View style={styles.tabLine} />
+        </Pressable>
+        <Pressable onPress={() => router.navigate('/chat')} hitSlop={6} style={styles.tab} accessibilityLabel="Chat">
+          <Text allowFontScaling={false} style={styles.tabText}>Chat</Text>
+        </Pressable>
+      </View>
       <Pressable onPress={() => setMuted((m) => !m)} hitSlop={12} style={styles.round} accessibilityLabel={muted ? 'Turn sound on' : 'Turn sound off'}><Feather name={muted ? 'volume-x' : 'volume-2'} size={18} color="#F8F8F8" /></Pressable>
     </SafeAreaView>}
   </View>;
@@ -127,7 +135,7 @@ function Clip({ item, active, near, height, width, userId, clean, onToggleClean,
       <View style={styles.divider} />
       <ActionRow item={item} userId={userId} a={a} onComments={() => setCommentsOpen(true)} onHide={onHide} />
     </LinearGradient>}
-    {active && <ProgressLine progress={progress} style={{ bottom: insets.bottom }} />}
+    {active && <SeekBar player={player} progress={progress} style={{ bottom: insets.bottom }} />}
     <CommentsSheet item={item} userId={userId} visible={commentsOpen} onClose={() => setCommentsOpen(false)} />
     <VideoOptions item={item} userId={userId} a={a} visible={optionsOpen} onClose={() => setOptionsOpen(false)} onHide={onHide} player={player} onClean={clean ? undefined : onToggleClean} />
   </View>;
@@ -148,6 +156,12 @@ function ClipPlayer({ id, playing, muted, onReady, onError, playerRef, onPlayer 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#000000' },
   bar: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 12, paddingTop: 6, flexDirection: 'row', justifyContent: 'space-between' },
+  tabs: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 38, paddingHorizontal: 4, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)' },
+  tab: { height: 30, paddingHorizontal: 16, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  tabOn: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  tabText: { color: 'rgba(248,248,248,0.65)', fontSize: 14, fontWeight: '700' },
+  tabTextOn: { color: '#F8F8F8' },
+  tabLine: { position: 'absolute', bottom: 3, width: 14, height: 2, borderRadius: 1, backgroundColor: '#FB2C5F' },
   round: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingTop: 60, gap: 12 },

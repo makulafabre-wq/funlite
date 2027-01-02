@@ -8,7 +8,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '../components/AppText';
 import { supabase } from '../lib/supabase';
-import { compressVideo, mb, stopCompression } from '../lib/compress';
+import { compressVideo, stopCompression } from '../lib/compress';
 import { IMAGEKIT, IMAGEKIT_FOLDER, coverUrl, newImageKitId, uploadTicketUrl } from '../lib/videoSource';
 import { clearDraft, readDraft, saveDraft } from '../lib/postDraft';
 import { PostButton } from '../components/PostButton';
@@ -18,7 +18,6 @@ const pink = '#FB2C5F';
 const card = '#151618';
 const muted = '#97989F';
 const MAX_SECONDS = 180;
-const BIG_MB = 100;
 const CAPTION_MAX = 500;
 const TAGS = ['#Kampala', '#Uganda', '#Comedy', '#Music', '#Dance', '#Food', '#Streamy'];
 
@@ -72,7 +71,6 @@ export default function UploadScreen() {
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const cancelled = useRef(false);
   const [phase, setPhase] = useState<'compress' | 'upload'>('upload');
-  const [saving, setSaving] = useState('');
   const compressId = useRef<string | null>(null);
   const dirty = useRef(false);
   const { sound: soundParam } = useLocalSearchParams<{ sound?: string }>();
@@ -177,24 +175,23 @@ export default function UploadScreen() {
 
   const post = async () => {
     if (!asset || busy) return;
-    if (!supabase) { Alert.alert('Not connected', 'This app build is missing its Streamy connection. Build the app again with the Supabase secrets.'); return; }
+    if (!supabase) { Alert.alert('Can’t post right now', 'Please try again in a little while.'); return; }
     const { data: session } = await supabase.auth.getSession();
     if (!session.session) { router.push('/auth'); return; }
     const ticketUrl = uploadTicketUrl();
-    if (!ticketUrl) { Alert.alert('Posting is not set up yet', 'Run the "Apply Funtok ImageKit posting" workflow, then build the app again.'); return; }
-    cancelled.current = false; setBusy(true); setProgress(0); setSaving('');
+    if (!ticketUrl) { Alert.alert('Can’t post right now', 'Please try again in a little while.'); return; }
+    cancelled.current = false; setBusy(true); setProgress(0);
     try {
       // 1. Shrink the video on the phone so it uploads faster and plays on less data.
       setPhase('compress');
       const small = await compressVideo(asset.uri, asset.fileSize, setProgress, (id) => { compressId.current = id; });
       compressId.current = null;
       if (cancelled.current) throw new Error('cancelled');
-      if (!small.skipped && small.before && small.after) setSaving(`${mb(small.before)} → ${mb(small.after)}`);
-      setPhase('upload'); setProgress(0);
+            setPhase('upload'); setProgress(0);
       const ticketResponse = await fetch(ticketUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` }, body: '{}' })
         .catch(() => { throw new Error('No internet. Connect and tap Post again — your post is still here.'); });
       if (ticketResponse.status === 401) throw new Error('Please sign in again, then post.');
-      if (!ticketResponse.ok) throw new Error('Could not reach the Streamy upload service. Try again in a moment.');
+      if (!ticketResponse.ok) throw new Error('Something went wrong. Try again in a moment — your post is still here.');
       const ticket = await ticketResponse.json() as { token: string; expire: number; signature: string; publicKey: string; folder?: string };
       const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       const form = new FormData();
@@ -213,9 +210,7 @@ export default function UploadScreen() {
         xhr.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(e.loaded / e.total); };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
-          let message = 'Upload failed. Please try again.';
-          try { message = (JSON.parse(xhr.responseText) as { message?: string }).message || message; } catch { /* not JSON */ }
-          reject(new Error(message));
+          reject(new Error('Your video didn’t post. Check your internet and tap Post again — your post is still here.'));
         };
         xhr.onabort = () => reject(new Error('cancelled'));
         xhr.onerror = () => reject(new Error('Upload stopped. Check your internet and tap Post again — your post is still here.'));
@@ -248,8 +243,11 @@ export default function UploadScreen() {
     } finally { xhrRef.current = null; compressId.current = null; setBusy(false); setProgress(0); setPhase('upload'); }
   };
 
-  const tooBig = (asset?.fileSize ?? 0) / 1024 / 1024 > BIG_MB;
-  const pct = Math.round(progress * 100);
+  // One progress for the whole post. Big videos are made lighter on the phone first (the first 40%),
+  // but people only ever see "Posting… X%".
+  const prepShare = (asset?.fileSize ?? 0) >= 6 * 1024 * 1024 ? 0.4 : 0;
+  const overall = phase === 'compress' ? progress * prepShare : prepShare + progress * (1 - prepShare);
+  const pct = Math.round(overall * 100);
 
   return <SafeAreaView style={styles.page} edges={['top', 'bottom']}>
     <View style={styles.header}>
@@ -267,7 +265,6 @@ export default function UploadScreen() {
           <View style={styles.previewSide}>
             <Text allowFontScaling={false} style={styles.fileName} numberOfLines={2}>{asset.fileName || 'Your video'}</Text>
             <Text allowFontScaling={false} style={styles.meta}>{[fmtTime(asset.duration), fmtSize(asset.fileSize)].filter(Boolean).join(' · ')}</Text>
-            {tooBig && <Text allowFontScaling={false} style={styles.warn}>Big file. Streamy will make it smaller before posting.</Text>}
             {!!draftNote && <Text allowFontScaling={false} style={styles.note}>{draftNote}</Text>}
             <Pressable disabled={busy} onPress={() => void editInCapCut()} style={[styles.smallBtn, styles.editBtn]} accessibilityLabel="Edit in CapCut"><Feather name="scissors" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Edit in CapCut</Text></Pressable>
             <Pressable disabled={busy} onPress={() => void choose()} style={styles.smallBtn}><Feather name="film" size={15} color="#fff" /><Text allowFontScaling={false} style={styles.smallBtnText}>Change</Text></Pressable>
@@ -334,12 +331,11 @@ export default function UploadScreen() {
     </KeyboardAvoidingView>
 
     <View style={styles.footer}>
-      {busy && !!saving && phase === 'upload' && <Text allowFontScaling={false} style={styles.savedNote}>Made smaller: {saving}</Text>}
       <PostButton
         ready={!!asset}
         busy={busy}
-        progress={progress}
-        label={phase === 'compress' ? (progress > 0 ? `Making it smaller ${pct}%` : 'Getting ready…') : progress >= 1 ? 'Finishing…' : progress > 0 ? `Posting… ${pct}%` : 'Getting ready…'}
+        progress={overall}
+        label={phase === 'upload' && progress >= 1 ? 'Finishing…' : `Posting… ${pct}%`}
         canCancel={phase === 'compress' || progress < 1}
         onPost={() => void post()}
         onCancel={cancelUpload}

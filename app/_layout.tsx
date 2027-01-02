@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { setVideoCacheSizeAsync } from 'expo-video';
 import { LaunchSplash } from '../components/LaunchSplash';
+import { SavePill } from '../components/SavePill';
 import { NotificationWatcher } from '../lib/notifications';
 
 // Room on the phone for about the last 10 videos watched, so they play offline.
@@ -22,6 +23,7 @@ export default function RootLayout() {
       <Stack.Screen name="sound" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="fire/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
     </Stack>
+    <SavePill />
     <NotificationWatcher />
     <LaunchSplash />
   </SafeAreaProvider>;
