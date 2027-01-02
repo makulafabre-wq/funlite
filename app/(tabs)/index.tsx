@@ -25,6 +25,7 @@ import { usePlayback } from '../../lib/playback';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { toast } from '../../lib/download';
 import { VideoOptions } from '../../components/VideoOptions';
+import { SearchResults } from '../../components/SearchResults';
 
 /** Height of the comet that shows when you pull past the last video. */
 const FOOTER = 110;
@@ -188,7 +189,8 @@ export default function FeedScreen() {
   const hide = (id: string) => setVideos((list) => list.filter((v) => v.id !== id));
   useEffect(() => (tab === 'saved' ? onSavedChange(() => { void savedVideos().then(setVideos); }) : undefined), [tab]);
 
-  const shown = videos.filter((item) => !search.trim() || `${item.caption} ${item.profiles?.username ?? ''}`.toLowerCase().includes(search.toLowerCase()));
+  const searching = searchOpen && search.trim().length > 0;
+  const shown = videos;
   useEffect(() => {
     const v = shown[active];
     if (!supabase || !v || !focused) return;
@@ -216,11 +218,11 @@ export default function FeedScreen() {
       <View style={styles.topbar}>
         <BrandLogo size="small" />
         <View style={styles.topActions}>
-          <Pressable accessibilityLabel="Search" hitSlop={8} onPress={() => setSearchOpen((o) => !o)}><Feather name="search" size={21} color={C.fg} /></Pressable>
+          <Pressable accessibilityLabel="Search" hitSlop={8} onPress={() => { setSearchOpen((o) => !o); setSearch(''); }}><Feather name="search" size={21} color={C.fg} /></Pressable>
           <Pressable accessibilityLabel="Activity" hitSlop={8} onPress={() => router.push(userId ? '/activity' : '/auth')}><Feather name="bell" size={21} color={C.fg} /></Pressable>
         </View>
       </View>
-      {searchOpen && <TextInput allowFontScaling={false} value={search} onChangeText={setSearch} placeholder="Search videos or usernames" placeholderTextColor={C.muted} style={styles.searchInput} autoCapitalize="none" autoFocus />}
+      {searchOpen && <TextInput allowFontScaling={false} value={search} onChangeText={setSearch} placeholder="Search names, @usernames or #hashtags" placeholderTextColor={C.muted} style={styles.searchInput} autoCapitalize="none" autoFocus />}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pills}>
         <View style={styles.pillGroup}>
           {tabs.map((t) => <Pressable key={t.id} onPress={() => { setTab(t.id); setActive(0); }} style={[styles.pill, t.id === tab && styles.pillOn]}>
@@ -232,7 +234,8 @@ export default function FeedScreen() {
       </ScrollView>
     </View>
 
-    {tab === 'fire' ? <View style={{ flex: 1 }}><FireHub userId={userId} /></View>
+    {searching ? <View style={{ flex: 1 }}><SearchResults query={search} /></View>
+      : tab === 'fire' ? <View style={{ flex: 1 }}><FireHub userId={userId} /></View>
       : loading ? <View style={styles.listArea} onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}>{listHeight > 0 && <View style={{ padding: GAP, gap: GAP }}><SkeletonCard height={cardHeight} /></View>}</View>
       : error ? <View style={styles.center}><T style={styles.emptyTitle}>{offline ? 'No internet' : 'Couldn’t load videos'}</T><T style={styles.helper}>{error}</T><Pressable onPress={() => void load()}><T style={styles.retry}>Try again</T></Pressable></View>
       : shown.length === 0 ? <View style={styles.center}>

@@ -12,6 +12,7 @@ const pink = '#FB2C5F';
 type Mode = 'signin' | 'signup' | 'forgot' | 'link';
 
 export default function AuthScreen() {
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<Mode>('signin');
@@ -72,6 +73,8 @@ export default function AuthScreen() {
     if (!supabase) return notReady();
     if (busy) return;
     const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim().replace(/\s+/g, ' ');
+    if (mode === 'signup' && cleanName.length < 2) { Alert.alert('Add your profile name', 'This is the name people see and search for on Streamy.'); return; }
     if (!cleanEmail || !cleanEmail.includes('@')) { Alert.alert('Check your email', 'Enter the email address you use for Streamy.'); return; }
     if ((mode === 'signin' || mode === 'signup') && !password) { Alert.alert('Missing password', 'Enter your password.'); return; }
     if (mode === 'signup' && password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
@@ -87,7 +90,7 @@ export default function AuthScreen() {
         if (error) throw error;
         setSentTo(cleanEmail);
       } else if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: NATIVE_RETURN_URL } });
+        const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: NATIVE_RETURN_URL, data: { full_name: cleanName.slice(0, 50), name: cleanName.slice(0, 50) } } });
         if (error) throw error;
         if (data.session) router.replace('/');
         else setWaitingFor(cleanEmail);
@@ -146,6 +149,7 @@ export default function AuthScreen() {
           <Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text allowFontScaling={false} style={styles.googleMark}>G</Text><Text allowFontScaling={false} style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable>
           <View style={styles.divider}><View style={styles.rule} /><Text allowFontScaling={false} style={styles.or}>or</Text><View style={styles.rule} /></View>
         </>}
+        {mode === 'signup' && <TextInput allowFontScaling={false} editable={!busy} value={name} onChangeText={setName} placeholder="Profile name (people will see this)" placeholderTextColor="#97989F" autoCapitalize="words" autoComplete="name" maxLength={50} returnKeyType="next" style={styles.input} />}
         <TextInput allowFontScaling={false} editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#97989F" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType={needsPassword ? 'next' : 'send'} onSubmitEditing={() => { if (!needsPassword) void submit(); }} style={styles.input} />
         {needsPassword && <TextInput allowFontScaling={false} editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#97989F" secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} />}
         {mode === 'signin' && <Pressable onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end' }}><Text allowFontScaling={false} style={styles.forgot}>Forgot password?</Text></Pressable>}

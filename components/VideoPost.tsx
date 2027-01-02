@@ -113,15 +113,16 @@ export function openSound(item: FeedVideo) {
 
 export function PostInfo({ item, userId, a, onDark, lines }: { item: FeedVideo; userId?: string; a: Actions; onDark?: boolean; lines?: number }) {
   const username = item.profiles?.username ?? 'streamy';
+  const name = item.profiles?.display_name?.trim() || username;
   const { words, tags } = splitCaption(item.caption ?? '');
   const shadow = onDark ? styles.shadow : null;
   return <View style={styles.info}>
     <View style={styles.creatorRow}>
       <Pressable onPress={a.openProfile} style={styles.creatorTap} accessibilityLabel={`View ${username} profile`}>
-        <Avatar path={item.profiles?.avatar_url} name={username} size={36} />
+        <Avatar path={item.profiles?.avatar_url} name={name} size={36} />
         <View style={{ flexShrink: 1 }}>
-          <Text allowFontScaling={false} numberOfLines={1} style={[styles.creator, shadow]}>@{username}</Text>
-          <View style={styles.eyesRow}><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} views{item.created_at ? ` · ${timeAgo(item.created_at)}` : ''}</Text></View>
+          <Text allowFontScaling={false} numberOfLines={1} style={[styles.creator, shadow]}>{name}</Text>
+          <View style={styles.eyesRow}><Text allowFontScaling={false} numberOfLines={1} style={[styles.eyes, shadow, { flexShrink: 1 }]}>@{username} · </Text><Feather name="eye" size={11} color={P.muted} /><Text allowFontScaling={false} style={[styles.eyes, shadow]}>{formatCount(item.views_count)} views{item.created_at ? ` · ${timeAgo(item.created_at)}` : ''}</Text></View>
         </View>
       </Pressable>
       {userId !== item.user_id && <Pressable onPress={() => void a.toggleFollow()} style={[styles.follow, a.following && styles.following]} accessibilityLabel={a.following ? `Unfollow ${username}` : `Follow ${username}`}>
@@ -201,15 +202,15 @@ export function ActionRow({ item, userId, a, onComments, onHide }: { item: FeedV
   </View>;
 }
 
-type Comment = { id: string; text: string; user_id: string; profiles: { username: string } | null };
+type Comment = { id: string; text: string; user_id: string; profiles: { username: string; display_name?: string | null } | null };
 
 export function CommentsSheet({ item, userId, visible, onClose }: { item: FeedVideo; userId?: string; visible: boolean; onClose: () => void }) {
   const [comments, setComments] = useState<Comment[]>([]);
   const [comment, setComment] = useState('');
   const load = async () => {
     if (!supabase) return;
-    const { data } = await supabase.from('comments').select('id,text,user_id,profiles(username)').eq('video_id', item.id).order('created_at', { ascending: false }).limit(100);
-    setComments(((data ?? []) as unknown as Array<Omit<Comment, 'profiles'> & { profiles: Array<{ username: string }> | { username: string } | null }>).map((row) => ({
+    const { data } = await supabase.from('comments').select('id,text,user_id,profiles(username,display_name)').eq('video_id', item.id).order('created_at', { ascending: false }).limit(100);
+    setComments(((data ?? []) as unknown as Array<Omit<Comment, 'profiles'> & { profiles: Array<Comment['profiles']> | Comment['profiles'] }>).map((row) => ({
       ...row, profiles: Array.isArray(row.profiles) ? row.profiles[0] ?? null : row.profiles,
     })));
   };
@@ -228,7 +229,7 @@ export function CommentsSheet({ item, userId, visible, onClose }: { item: FeedVi
       <Text allowFontScaling={false} style={styles.sheetTitle}>Talk · {comments.length}</Text>
       <FlatList data={comments} keyExtractor={(c) => c.id} contentContainerStyle={{ paddingBottom: 12 }}
         ListEmptyComponent={<Text allowFontScaling={false} style={styles.empty}>Start the talk</Text>}
-        renderItem={({ item: c }) => <View style={styles.commentRow}><Text allowFontScaling={false} style={styles.commentName}>@{c.profiles?.username ?? 'streamy'}</Text><Text allowFontScaling={false} style={styles.commentText}>{c.text}</Text></View>} />
+        renderItem={({ item: c }) => <View style={styles.commentRow}><Text allowFontScaling={false} style={styles.commentName}>{c.profiles?.display_name?.trim() || `@${c.profiles?.username ?? 'streamy'}`}</Text><Text allowFontScaling={false} style={styles.commentText}>{c.text}</Text></View>} />
       {item.allow_comments !== false
         ? <View style={styles.composer}><TextInput allowFontScaling={false} value={comment} onChangeText={setComment} placeholder={userId ? 'Say something...' : 'Sign in to talk'} placeholderTextColor={P.muted} style={styles.input} maxLength={500} /><Pressable onPress={() => void post()} style={styles.send}><Text allowFontScaling={false} style={styles.sendText}>Send</Text></Pressable></View>
         : <Text allowFontScaling={false} style={styles.empty}>Talk is turned off for this video</Text>}
