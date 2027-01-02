@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/AppText';
+import { Feather } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { keepSignupPhoto, normalizePhone } from '../lib/phone';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -14,6 +17,8 @@ type Mode = 'signin' | 'signup' | 'forgot' | 'link';
 export default function AuthScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<Mode>('signin');
   const [busy, setBusy] = useState(false);
@@ -75,6 +80,8 @@ export default function AuthScreen() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim().replace(/\s+/g, ' ');
     if (mode === 'signup' && cleanName.length < 2) { Alert.alert('Add your profile name', 'This is the name people see and search for on Streamy.'); return; }
+    const cleanPhone = normalizePhone(phone);
+    if (mode === 'signup' && !cleanPhone) { Alert.alert('Add your phone number', 'Friends who have your number find you in Chat. Try 0772 123456 or +256 772 123456.'); return; }
     if (!cleanEmail || !cleanEmail.includes('@')) { Alert.alert('Check your email', 'Enter the email address you use for Streamy.'); return; }
     if ((mode === 'signin' || mode === 'signup') && !password) { Alert.alert('Missing password', 'Enter your password.'); return; }
     if (mode === 'signup' && password.length < 6) { Alert.alert('Password too short', 'Use at least 6 characters.'); return; }
@@ -90,7 +97,8 @@ export default function AuthScreen() {
         if (error) throw error;
         setSentTo(cleanEmail);
       } else if (mode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: NATIVE_RETURN_URL, data: { full_name: cleanName.slice(0, 50), name: cleanName.slice(0, 50) } } });
+        const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: NATIVE_RETURN_URL, data: { full_name: cleanName.slice(0, 50), name: cleanName.slice(0, 50), phone: cleanPhone } } });
+        await keepSignupPhoto(photo);
         if (error) throw error;
         if (data.session) router.replace('/');
         else setWaitingFor(cleanEmail);
@@ -115,6 +123,13 @@ export default function AuthScreen() {
     const { error } = await supabase.auth.resend({ type: 'signup', email: waitingFor, options: { emailRedirectTo: NATIVE_RETURN_URL } });
     setBusy(false);
     Alert.alert(error ? 'Email not sent' : 'Email sent', error ? friendlyAuthError(error) : 'Check your inbox and spam folder.');
+  };
+
+  const pickPhoto = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) return;
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
+    if (!result.canceled) setPhoto(result.assets[0].uri);
   };
 
   const switchMode = (next: Mode) => { setMode(next); setSentTo(''); setWaitingFor(''); };
@@ -149,7 +164,13 @@ export default function AuthScreen() {
           <Pressable disabled={busy} onPress={() => void signInWithGoogle()} style={styles.googleButton}><Text allowFontScaling={false} style={styles.googleMark}>G</Text><Text allowFontScaling={false} style={styles.googleText}>{busy ? 'Please wait…' : 'Continue with Google'}</Text></Pressable>
           <View style={styles.divider}><View style={styles.rule} /><Text allowFontScaling={false} style={styles.or}>or</Text><View style={styles.rule} /></View>
         </>}
+        {mode === 'signup' && <Pressable disabled={busy} onPress={() => void pickPhoto()} style={styles.photoRow} accessibilityLabel="Add a profile photo (optional)">
+          <View style={styles.photoCircle}>{photo ? <Image source={{ uri: photo }} style={styles.photoImage} /> : <Feather name="camera" size={22} color="#97989F" />}</View>
+          <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.photoTitle}>{photo ? 'Change photo' : 'Add a profile photo'}</Text><Text allowFontScaling={false} style={styles.photoHint}>Optional. You can add one later.</Text></View>
+          {photo && <Pressable hitSlop={10} onPress={() => setPhoto(null)} accessibilityLabel="Remove photo"><Feather name="x" size={18} color="#97989F" /></Pressable>}
+        </Pressable>}
         {mode === 'signup' && <TextInput allowFontScaling={false} editable={!busy} value={name} onChangeText={setName} placeholder="Profile name (people will see this)" placeholderTextColor="#97989F" autoCapitalize="words" autoComplete="name" maxLength={50} returnKeyType="next" style={styles.input} />}
+        {mode === 'signup' && <TextInput allowFontScaling={false} editable={!busy} value={phone} onChangeText={setPhone} placeholder="Phone number, e.g. 0772 123456" placeholderTextColor="#97989F" keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" maxLength={20} returnKeyType="next" style={styles.input} />}
         <TextInput allowFontScaling={false} editable={!busy} value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor="#97989F" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" returnKeyType={needsPassword ? 'next' : 'send'} onSubmitEditing={() => { if (!needsPassword) void submit(); }} style={styles.input} />
         {needsPassword && <TextInput allowFontScaling={false} editable={!busy} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#97989F" secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} returnKeyType="done" onSubmitEditing={() => void submit()} style={styles.input} />}
         {mode === 'signin' && <Pressable onPress={() => switchMode('forgot')} style={{ alignSelf: 'flex-end' }}><Text allowFontScaling={false} style={styles.forgot}>Forgot password?</Text></Pressable>}
@@ -182,5 +203,10 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.7 },
   buttonText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   toggle: { color: '#97989F', textAlign: 'center', marginTop: 9, fontWeight: '500', fontSize: 13 },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: 'rgba(32,32,32,0.94)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderRadius: 12, padding: 10 },
+  photoCircle: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#1C1D21', borderWidth: 1.5, borderColor: 'rgba(251,44,95,0.6)', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  photoImage: { width: 54, height: 54 },
+  photoTitle: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  photoHint: { color: '#97989F', fontSize: 12, marginTop: 2 },
   resend: { color: pink, textAlign: 'center', marginTop: 6, fontWeight: '700', fontSize: 12 },
 });

@@ -5,6 +5,7 @@ import { setVideoCacheSizeAsync } from 'expo-video';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { SavePill } from '../components/SavePill';
 import { NotificationWatcher } from '../lib/notifications';
+import '../lib/phone'; // saves the sign-up number and optional photo after the first sign-in
 
 // Room on the phone for about the last 10 videos watched, so they play offline.
 void setVideoCacheSizeAsync(400 * 1024 * 1024).catch(() => undefined);

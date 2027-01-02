@@ -21,6 +21,9 @@ import { hhmm } from '../../lib/status';
 import { Sheet, type SheetOption } from '../../components/Sheet';
 import { StatusRing, StatusRow, type RingMap } from '../../components/Statuses';
 import { Prompt } from '../../components/Prompt';
+import { AddContact } from '../../components/AddContact';
+import { accountFriends, addContact, findFriends, openPhoneSettings, savedFriends, type Friend } from '../../lib/contacts';
+import { myPhone, normalizePhone, savePhone, showPhone } from '../../lib/phone';
 import { PhotoViewer } from '../../components/PhotoViewer';
 import { openFileNatively } from '../../lib/media';
 import { EmojiPanel, LocationCard, VoicePlayer, VoiceRecorder, currentLocationText, parseLocation, pickDocument, uploadChatFile } from '../../components/ChatExtras';
@@ -116,6 +119,11 @@ export default function ChatScreen() {
   const [rowMenu, setRowMenu] = useState<Conversation | null>(null);
   const [myInfo, setMyInfo] = useState<{ name: string; avatar: string | null }>({ name: '', avatar: null });
   const navigation = useNavigation();
+  const [friends, setFriends] = useState<Friend[]>([]);
+  const [phone, setPhone] = useState<string | null | undefined>(undefined); // undefined = not known yet
+  const [askPhone, setAskPhone] = useState(false);
+  const [finding, setFinding] = useState('');
+  const [newContact, setNewContact] = useState(false);
 
   useEffect(() => { navigation.setOptions({ tabBarStyle: selected ? { display: 'none' } : undefined }); }, [navigation, selected]);
   useEffect(() => { setOpenConversation(selected); return () => setOpenConversation(null); }, [selected]);
@@ -159,6 +167,9 @@ export default function ChatScreen() {
     void (async () => {
       const saved = await readCache<Conversation[]>(`chats2:${me}`);
       if (saved && alive) { setConversations(saved); setBusy(false); }
+      void savedFriends(me).then((f) => { if (alive && f.length) setFriends(f); });
+      void accountFriends(me).then((f) => { if (alive) setFriends(f); }).catch(() => undefined);
+      void myPhone(me).then((p) => { if (alive) setPhone(p); }).catch(() => undefined);
       if (requestedUser && requestedUser !== me && supabase) {
         const { data: id } = await supabase.rpc('start_conversation', { _other: requestedUser });
         if (id && alive) setSelected(id as string);
@@ -190,14 +201,72 @@ export default function ChatScreen() {
 
   const startChat = async () => {
     if (!supabase) return;
-    const username = newName.trim().replace(/^@/, '');
-    if (!username) return;
-    const { data: person } = await supabase.from('profiles').select('id').ilike('username', username).maybeSingle();
+    const typed = newName.trim();
+    if (!typed) return;
+    let person: { id: string } | null = null;
+    if (/^[+\d][\d\s()-]{6,}$/.test(typed)) {
+      const { data: id } = await supabase.rpc('find_user_by_phone', { _phone: normalizePhone(typed) ?? typed });
+      if (!id) { setNote('No Streamy account has that number yet.'); return; }
+      person = { id: id as string };
+    } else {
+      const { data } = await supabase.from('profiles').select('id').ilike('username', typed.replace(/^@/, '')).maybeSingle();
+      person = data;
+    }
     if (!person) { setNote('No Streamy user with that username.'); return; }
     const { data: id, error } = await supabase.rpc('start_conversation', { _other: person.id });
     if (error || !id) { setNote(isOffline(error) ? 'You need internet to start a new chat.' : 'Couldn’t start that chat.'); return; }
     setNewName(''); setAdding(false); setNote(''); setSelected(id as string); void load().catch(() => undefined);
   };
+
+  const friendName = useMemo(() => Object.fromEntries(friends.map((f) => [f.id, f.contactName])), [friends]);
+  const chatWith = useMemo(() => new Set(conversations.map((c) => c.other_id)), [conversations]);
+  const newFriends = friends.filter((f) => !chatWith.has(f.id) && !prefs.blocked.includes(f.id));
+
+  const addPhone = async (text: string) => {
+    if (!me || !text) return;
+    const r = await savePhone(me, text);
+    if (r.ok) { setPhone(r.phone); setNote(`Saved ${showPhone(r.phone)}. Friends who have your number can find you now.`); setTimeout(() => setNote(''), 3500); }
+    else Alert.alert('Couldn’t save your number', r.message);
+  };
+
+  const findContacts = async () => {
+    if (!me || finding) return;
+    setFinding('Looking through your contacts…');
+    try {
+      const r = await findFriends(me, (done, total) => setFinding(`Checking contacts… ${Math.round((done / Math.max(total, 1)) * 100)}%`));
+      if (!r.ok) {
+        if (r.reason === 'blocked') Alert.alert('Allow contacts', 'Turn on Contacts for Streamy in your phone settings, then try again.', [{ text: 'Not now', style: 'cancel' }, { text: 'Open settings', onPress: openPhoneSettings }]);
+        else if (r.reason === 'offline') Alert.alert('You’re offline', 'Connect to the internet to find your friends.');
+        return;
+      }
+      setFriends(r.friends);
+      const fresh = r.friends.filter((f) => !chatWith.has(f.id)).length;
+      setNote(r.friends.length ? `${r.friends.length} of your contacts ${r.friends.length === 1 ? 'is' : 'are'} on Streamy${fresh ? '. Tap one below to chat.' : '.'}` : 'None of your contacts are on Streamy yet. Invite them!');
+      setTimeout(() => setNote(''), 5000);
+    } catch { Alert.alert('Couldn’t read contacts', 'Please try again.'); }
+    finally { setFinding(''); }
+  };
+
+  const chatFriend = async (f: Friend) => {
+    if (!supabase) return;
+    const { data: id, error } = await supabase.rpc('start_conversation', { _other: f.id });
+    if (error || !id) { setNote(isOffline(error) ? 'You need internet to start a new chat.' : 'Couldn’t start that chat.'); return; }
+    setSelected(id as string); void load().catch(() => undefined);
+  };
+
+  const saveContact = async (name: string, number: string): Promise<string | null> => {
+    if (!me) return 'Please sign in first.';
+    const r = await addContact(me, name, number);
+    if (!r.ok) {
+      if (r.notOnStreamy) { setNewContact(false); Alert.alert('Not on Streamy yet', 'Invite them so you can chat.', [{ text: 'Not now', style: 'cancel' }, { text: 'Invite', onPress: inviteFriends }]); return null; }
+      return r.message;
+    }
+    setFriends(r.friends); setAdding(false); setNewName('');
+    void chatFriend(r.friend);
+    return null;
+  };
+
+  const inviteFriends = () => void Share.share({ message: 'Chat with me on Streamy! Download it here: https://github.com/makulafabre-wq/funlite/releases/latest/download/Streamy.apk' });
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -205,9 +274,9 @@ export default function ChatScreen() {
       .filter((c) => !prefs.blocked.includes(c.other_id) || filter === 'Archived')
       .filter((c) => (filter === 'Archived' ? prefs.archived.includes(c.id) : !prefs.archived.includes(c.id)))
       .filter((c) => (filter === 'Unread' ? c.unread > 0 : filter === 'Pinned' ? prefs.pinned.includes(c.id) : true))
-      .filter((c) => !q || `${prefs.names[c.other_id] ?? ''} ${c.name} ${c.username} ${c.last_message}`.toLowerCase().includes(q))
+      .filter((c) => !q || `${prefs.names[c.other_id] ?? ''} ${friendName[c.other_id] ?? ''} ${c.name} ${c.username} ${c.last_message}`.toLowerCase().includes(q))
       .sort((a, b) => Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)));
-  }, [conversations, prefs, filter, search]);
+  }, [conversations, prefs, filter, search, friendName]);
 
   const open = conversations.find((c) => c.id === selected);
   if (selected && me) return <Thread key={selected} cid={selected} me={me} convo={open} onBack={() => { setSelected(null); void load().catch(() => undefined); }} />;
@@ -248,12 +317,36 @@ export default function ChatScreen() {
             const count = f === 'Unread' ? conversations.filter((c) => c.unread > 0 && !prefs.archived.includes(c.id)).length : f === 'Archived' ? prefs.archived.length : 0;
             return <Pressable key={f} onPress={() => setFilter(f)} style={[styles.filterChip, filter === f && styles.filterChipActive]}><Text allowFontScaling={false} style={[styles.filterLabel, filter === f && styles.filterLabelActive]}>{f}{count ? ` ${count}` : ''}</Text></Pressable>;
           })}</ScrollView>
-          {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} autoFocus value={newName} onChangeText={setNewName} onSubmitEditing={() => void startChat()} placeholder="Streamy username, e.g. @brian" placeholderTextColor={MUTED} autoCapitalize="none" style={styles.newInput} /><Pressable style={styles.goButton} onPress={() => void startChat()}><Feather name="arrow-right" size={20} color="#fff" /></Pressable></View>}
+          {filter === 'All' && phone === null && <Pressable onPress={() => setAskPhone(true)} style={styles.contactCard}>
+            <View style={styles.contactIcon}><Feather name="phone" size={18} color={PINK} /></View>
+            <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.contactTitle}>Add your phone number</Text><Text allowFontScaling={false} style={styles.contactHint}>So friends who have your number find you here.</Text></View>
+            <Feather name="chevron-right" size={20} color={MUTED} />
+          </Pressable>}
+          {filter === 'All' && <Pressable disabled={!!finding} onPress={() => void findContacts()} style={styles.contactCard} accessibilityLabel="Find friends from your contacts">
+            <LinearGradient colors={[PINK, '#C13BFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.contactIconFilled}><Feather name="users" size={18} color="#fff" /></LinearGradient>
+            <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.contactTitle}>{friends.length ? 'Refresh contacts' : 'Find friends from contacts'}</Text><Text allowFontScaling={false} style={styles.contactHint}>{finding || (friends.length ? `${friends.length} contact${friends.length === 1 ? '' : 's'} on Streamy` : 'See who in your phone is on Streamy')}</Text></View>
+            {finding ? <ActivityIndicator color={PINK} size="small" /> : <Feather name="refresh-cw" size={17} color={MUTED} />}
+          </Pressable>}
+          {adding && <View style={styles.newChat}><TextInput allowFontScaling={false} autoFocus value={newName} onChangeText={setNewName} onSubmitEditing={() => void startChat()} placeholder="Username or phone number" placeholderTextColor={MUTED} autoCapitalize="none" style={styles.newInput} /><Pressable style={styles.goButton} onPress={() => void startChat()}><Feather name="arrow-right" size={20} color="#fff" /></Pressable></View>}
+          {adding && <Pressable onPress={() => setNewContact(true)} style={styles.contactCard}>
+            <View style={styles.contactIcon}><Feather name="user-plus" size={18} color={PINK} /></View>
+            <View style={{ flex: 1 }}><Text allowFontScaling={false} style={styles.contactTitle}>New contact</Text><Text allowFontScaling={false} style={styles.contactHint}>Add someone with their Streamy phone number</Text></View>
+            <Feather name="chevron-right" size={20} color={MUTED} />
+          </Pressable>}
           {!!note && <Text allowFontScaling={false} style={styles.note}>{note}</Text>}
         </>}
-        ListEmptyComponent={<View style={styles.emptyList}><Text allowFontScaling={false} style={styles.emptyTitle}>{filter === 'All' ? 'No chats yet' : `No ${filter.toLowerCase()} chats`}</Text>{filter === 'All' && <Text allowFontScaling={false} style={styles.subtitle}>Tap the pink button to message someone by username.</Text>}</View>}
+        ListFooterComponent={filter === 'All' && newFriends.length ? <View style={{ paddingBottom: 100 }}>
+          <Text allowFontScaling={false} style={styles.sectionLabel}>CONTACTS ON STREAMY</Text>
+          {newFriends.map((f) => <Pressable key={f.id} style={styles.row} android_ripple={{ color: 'rgba(255,255,255,0.05)' }} onPress={() => void chatFriend(f)}>
+            <Avatar uri={f.avatar} name={f.contactName || f.name} />
+            <View style={{ flex: 1, minWidth: 0 }}><Text allowFontScaling={false} numberOfLines={1} style={styles.name}>{f.contactName || f.name}</Text><Text allowFontScaling={false} numberOfLines={1} style={styles.last}>{f.contactName && f.contactName !== f.name ? `${f.name} · ` : ''}@{f.username}</Text></View>
+            <View style={styles.sayHi}><Text allowFontScaling={false} style={styles.sayHiText}>Chat</Text></View>
+          </Pressable>)}
+          <Pressable onPress={inviteFriends} style={styles.inviteRow}><Feather name="share-2" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.inviteText}>Invite friends to Streamy</Text></Pressable>
+        </View> : filter === 'All' && friends.length === 0 && conversations.length > 0 ? <Pressable onPress={inviteFriends} style={[styles.inviteRow, { marginBottom: 100 }]}><Feather name="share-2" size={16} color={PINK} /><Text allowFontScaling={false} style={styles.inviteText}>Invite friends to Streamy</Text></Pressable> : <View style={{ height: 100 }} />}
+        ListEmptyComponent={<View style={styles.emptyList}><Text allowFontScaling={false} style={styles.emptyTitle}>{filter === 'All' ? 'No chats yet' : `No ${filter.toLowerCase()} chats`}</Text>{filter === 'All' && <Text allowFontScaling={false} style={styles.subtitle}>Find friends from your contacts above, or tap the pink button to message someone by username.</Text>}</View>}
         renderItem={({ item: c }) => {
-          const name = prefs.names[c.other_id] || c.name;
+          const name = prefs.names[c.other_id] || friendName[c.other_id] || c.name;
           const typing = isTyping(c);
           const cleared = prefs.cleared[c.id] && c.last_at <= prefs.cleared[c.id];
           const pinned = prefs.pinned.includes(c.id);
@@ -299,6 +392,8 @@ export default function ChatScreen() {
         <LinearGradient colors={[PINK, '#C13BFF', PURPLE]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fab}><Feather name={adding ? 'x' : 'message-square'} size={24} color="#fff" /></LinearGradient>
       </Pressable>
     </View>}
+    <AddContact visible={newContact} onClose={() => setNewContact(false)} onSave={saveContact} />
+    <Prompt visible={askPhone} title="Your phone number" placeholder="e.g. 0772 123456" keyboardType="phone-pad" onClose={() => setAskPhone(false)} onSubmit={(t) => void addPhone(t)} />
     <Sheet visible={!!rowMenu} title={rowMenu ? prefs.names[rowMenu.other_id] || rowMenu.name : ''} options={rowMenu ? rowOptions(rowMenu) : []} onClose={() => setRowMenu(null)} />
   </SafeAreaView>;
 }
@@ -657,6 +752,16 @@ const styles = StyleSheet.create({
   filterChipActive: { backgroundColor: 'rgba(251,44,95,0.16)', borderColor: 'rgba(251,44,95,0.45)' },
   filterLabel: { color: MUTED, fontSize: 13, fontWeight: '600' },
   filterLabelActive: { color: PINK },
+  contactCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 14, marginVertical: 5, padding: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.045)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  contactIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(251,44,95,0.14)', alignItems: 'center', justifyContent: 'center' },
+  contactIconFilled: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  contactTitle: { color: FG, fontSize: 15, fontWeight: '700' },
+  contactHint: { color: MUTED, fontSize: 12.5, marginTop: 2 },
+  sectionLabel: { color: MUTED, fontSize: 12, fontWeight: '800', letterSpacing: 1, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
+  sayHi: { paddingHorizontal: 16, paddingVertical: 7, borderRadius: 999, borderWidth: 1, borderColor: PINK },
+  sayHiText: { color: PINK, fontWeight: '800', fontSize: 13 },
+  inviteRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16 },
+  inviteText: { color: PINK, fontWeight: '700', fontSize: 14 },
   newChat: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
   newInput: { flex: 1, color: FG, backgroundColor: '#1A1B1E', borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10 },
   goButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center' },

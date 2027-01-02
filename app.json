@@ -38,6 +38,12 @@
       ],
       "expo-web-browser",
       [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Streamy to find friends from your contacts who are on Streamy."
+        }
+      ],
+      [
         "@config-plugins/react-native-webrtc",
         {
           "cameraPermission": "Allow Streamy to use your camera for Fire lives.",

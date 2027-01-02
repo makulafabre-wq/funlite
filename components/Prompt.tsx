@@ -3,14 +3,14 @@ import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-
 import { Text, TextInput } from './AppText';
 
 /** A small text box dialog (Android has no built-in one). */
-export function Prompt({ visible, title, initial = '', placeholder, onSubmit, onClose }: { visible: boolean; title: string; initial?: string; placeholder?: string; onSubmit: (text: string) => void; onClose: () => void }) {
+export function Prompt({ visible, title, initial = '', placeholder, onSubmit, onClose, keyboardType }: { visible: boolean; title: string; initial?: string; placeholder?: string; keyboardType?: 'default' | 'phone-pad'; onSubmit: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState(initial);
   useEffect(() => { if (visible) setText(initial); }, [visible, initial]);
   return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
     <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
       <View style={styles.card}>
         <Text allowFontScaling={false} style={styles.title}>{title}</Text>
-        <TextInput allowFontScaling={false} autoFocus value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor="#97989F" style={styles.input} onSubmitEditing={() => { onSubmit(text.trim()); onClose(); }} />
+        <TextInput allowFontScaling={false} autoFocus value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor="#97989F" keyboardType={keyboardType} style={styles.input} onSubmitEditing={() => { onSubmit(text.trim()); onClose(); }} />
         <View style={styles.actions}>
           <Pressable onPress={onClose} hitSlop={8}><Text allowFontScaling={false} style={styles.cancel}>Cancel</Text></Pressable>
           <Pressable onPress={() => { onSubmit(text.trim()); onClose(); }} hitSlop={8}><Text allowFontScaling={false} style={styles.ok}>Save</Text></Pressable>
